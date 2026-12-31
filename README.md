@@ -7,6 +7,16 @@
 An offline, single-user task list for macOS that your AI assistant can drive. Think Asana, but local and simple:
 one SQLite file on your Mac, no account, no sync.
 
+## Screenshots
+
+![List view: tasks in collapsible project sections, with priority, status and custom-field chips](Resources/screenshots/list.png)
+
+| Board | Workload |
+|---|---|
+| ![Board view: one column per status, cards with chips, dates and estimates](Resources/screenshots/board.png) | ![Workload view: hours per day against capacity, with draggable bars](Resources/screenshots/workload.png) |
+
+![Task panel: dates, dependencies, project, custom fields, description and comments](Resources/screenshots/task.png)
+
 ## The app
 
 A light, pastel window modelled on Asana: one top row with the three tabs, the toolbar, a project switcher (all
