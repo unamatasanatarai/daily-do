@@ -3,6 +3,8 @@ import AppKit
 /// Keys that work on the selected task while no text is being edited.
 enum KeyAction: Equatable {
     case up, down, moveUp, moveDown, complete, delete, escape
+    /// "/": puts the focus in the toolbar's search.
+    case search
     /// Escape while typing: it closes an open Settings or name prompt; otherwise the input gets it (and puts its
     /// text back).
     case escapeInField
@@ -23,9 +25,9 @@ extension AppModel {
         [126: option ? KeyAction.moveUp : .up, 125: option ? .moveDown : .down][keyCode]
     }
 
-    /// ⌘Return completes; Delete and Forward Delete ask to delete.
+    /// ⌘Return completes; Delete and Forward Delete ask to delete; "/" searches.
     static func otherAction(_ keyCode: UInt16, command: Bool) -> KeyAction? {
-        [36: command ? KeyAction.complete : nil, 51: .delete, 117: .delete][keyCode] ?? nil
+        [36: command ? KeyAction.complete : nil, 51: .delete, 117: .delete, 44: command ? nil : .search][keyCode] ?? nil
     }
 
     /// Runs a key's action, if it has one.
@@ -42,8 +44,14 @@ extension AppModel {
         case .up, .down: return moveSelection(action == .up ? -1 : 1)
         case .escape: return escape()
         case .escapeInField: return closeModal()
+        case .search: return focusSearch()
         default: return withSelection { edit($0, action) }
         }
+    }
+
+    func focusSearch() -> Bool {
+        searchFocus += 1
+        return true
     }
 
     /// The actions on the selected task: move it, complete it, or ask to delete it.

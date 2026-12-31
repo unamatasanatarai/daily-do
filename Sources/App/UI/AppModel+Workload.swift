@@ -33,6 +33,7 @@ struct WorkloadKey: Equatable {
     let settings: WorkSettings
     let state: ViewState
     let projectFilter: String?
+    let search: String
     let start: String
     let visibleDays: Int
     let draggingBar: Int64?
@@ -141,7 +142,7 @@ extension AppModel {
     /// Everything the workload's numbers depend on. The view is drawn again on every point of a sideways scroll;
     /// while none of these change the groups and day totals are reused instead of worked out again.
     var workloadKey: WorkloadKey {
-        WorkloadKey(tasks: tasks, fields: fields, projects: projects, settings: settings, state: state, projectFilter: projectFilter,
+        WorkloadKey(tasks: tasks, fields: fields, projects: projects, settings: settings, state: state, projectFilter: projectFilter, search: search,
                     start: workloadStart, visibleDays: workloadVisibleDays, draggingBar: draggingBar)
     }
 
@@ -278,7 +279,7 @@ extension AppModel {
         var filter = TaskFilter()
         filter.project = projectFilter
         return tasks.filter { Store.matches($0, filter) && passesDue($0) && passesFields($0) && (!state.blockedOnly || $0.isBlocked) }
-            .filter { state.countCompleted || !$0.completed }
+            .filter { (state.countCompleted || !$0.completed) && passesSearch($0) }
     }
 
     func workloadDays() -> [WorkloadDay] {

@@ -45,7 +45,7 @@ struct TaskListView: View {
     /// Every row is its own item of the lazy stack, so only the rows in view are made.
     var rows: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(model.columns()) { section in
+            ForEach(model.shownColumns()) { section in
                 ListSection(model: model, column: section, titled: model.grouping != .none).items
             }
             .font(.system(size: 13))

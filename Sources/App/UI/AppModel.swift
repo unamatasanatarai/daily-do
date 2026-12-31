@@ -78,6 +78,10 @@ final class AppModel: ObservableObject {
         set { selection.id = newValue }
     }
     @Published var draft: NewTaskDraft?
+    /// Words typed into the toolbar's search: every view shows only the tasks whose title contains them.
+    @Published var search = ""
+    /// Goes up by one when "/" asks for the search field, which then takes the focus.
+    @Published var searchFocus = 0
     @Published var editingTitleID: Int64?
     /// A task waiting for the user to confirm its deletion.
     @Published var pendingDeleteID: Int64?

@@ -851,6 +851,40 @@ enum ModelTests {
             try expect(AppModel.keyAction(keyCode: 36, command: false, option: false, editing: false) == nil)
             try expectEqual(AppModel.keyAction(keyCode: 51, command: false, option: false, editing: false), .delete)
             try expect(AppModel.keyAction(keyCode: 0, command: false, option: false, editing: false) == nil)
+            try expectEqual(AppModel.keyAction(keyCode: 44, command: false, option: false, editing: false), .search)
+            try expect(AppModel.keyAction(keyCode: 44, command: true, option: false, editing: false) == nil, "⌘/ is not search")
+            try expect(AppModel.keyAction(keyCode: 44, command: false, option: false, editing: true) == nil, "\"/\" types into text")
+        }
+
+        test("Search narrows every view to titles containing the text, ignoring case and accents; \"/\" focuses it") {
+            try UITests.withModel { model, ids in
+                model.state.completed = "all"
+                _ = try model.store.updateTask(ids[1], { var c = TaskChanges(); c.description = "alpha in the description"; return c }())
+                _ = try model.store.createTask(title: "Zażółć ALPHA", TaskChanges())
+                model.reload()
+                let all = model.visibleTasks.count
+                model.search = "  alpha "
+                try expectEqual(model.visibleTasks.map(\.title).sorted(), ["Alpha", "Zażółć ALPHA"]) // titles only, any case
+                model.search = "zazolc"
+                try expectEqual(model.visibleTasks.map(\.title), ["Zażółć ALPHA"]) // accents ignored
+                model.search = "Alpha"
+                model.state.countCompleted = true
+                try expectEqual(model.workloadTasks.map(\.title).sorted(), ["Alpha", "Zażółć ALPHA"]) // the workload too
+                model.setGrouping(.project)
+                model.search = "alpha"
+                try expectEqual(model.shownColumns().map(\.title), ["No project", "Work"]) // only sections with a match
+                model.search = "bravo"
+                try expectEqual(model.shownColumns().map(\.title), ["No project"])
+                try expect(model.columns().count > 1, "adding still sees every section")
+                model.search = ""
+                try expectEqual(model.visibleTasks.count, all)
+                try expectEqual(model.shownColumns().count, model.columns().count)
+                let before = model.searchFocus
+                try expect(model.handle(.search) && model.searchFocus == before + 1, "\"/\" asks for the field")
+                model.settingsOpen = true
+                try expect(!model.handle(.search), "not while Settings is open")
+                model.settingsOpen = false
+            }
         }
 
         test("Key actions select, move, complete, delete and escape") {

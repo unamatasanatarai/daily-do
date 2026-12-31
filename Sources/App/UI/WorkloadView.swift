@@ -14,7 +14,8 @@ struct WorkloadView: View {
     static let laneHeight: CGFloat = 36
 
     var body: some View {
-        let groups = model.workloadGroups()
+        // While searching, only the groups with a match.
+        let groups = model.workloadGroups().filter { model.search.isEmpty || !$0.lanes.isEmpty }
         let days = model.workloadDays()
         VStack(spacing: 0) {
             GeometryReader { proxy in

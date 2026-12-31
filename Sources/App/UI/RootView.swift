@@ -134,6 +134,7 @@ struct Toolbar: View {
                 WorkloadNavigation().padding(.leading, 6)
             }
             Spacer(minLength: 6)
+            SearchField()
             FilterButton()
             SortButton()
             GroupsButton()
@@ -142,6 +143,37 @@ struct Toolbar: View {
                 OptionsButton()
             }
         }
+    }
+}
+
+/// The toolbar's search: as it is typed, every view shows only the tasks whose title contains it. "/" focuses it,
+/// Return keeps the search and leaves the field (the arrow keys then walk the matches), Escape or × clears it.
+struct SearchField: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        TextInput(placeholder: "Search", text: $model.search, submit: Self.leave, cancel: clear, icon: "magnifyingglass",
+                  focusRequest: model.searchFocus)
+            .font(.system(size: 12.5))
+            .foregroundColor(Theme.ink)
+            .overlay(alignment: .trailing) {
+                if !model.search.isEmpty {
+                    Button(action: clear) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                        .buttonStyle(IconButtonStyle())
+                        .help("Clear search")
+                }
+            }
+            .frame(width: 220)
+            .help("Search task titles (/)")
+    }
+
+    func clear() {
+        model.search = ""
+        Self.leave()
+    }
+
+    static func leave() {
+        NSApp.keyWindow?.makeFirstResponder(nil)
     }
 }
 

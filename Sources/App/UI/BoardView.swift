@@ -9,7 +9,7 @@ struct BoardView: View {
         // Lazy both ways: only the columns, and in them the cards, that are in view are made.
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 16) {
-                ForEach(model.columns()) { BoardColumnView(column: $0) }
+                ForEach(model.shownColumns()) { BoardColumnView(column: $0) }
                 if model.sectionsEditable {
                     Button { model.namePrompt = .newSection } label: { Label("Add section", systemImage: "plus") }
                         .buttonStyle(ToolbarButtonStyle())

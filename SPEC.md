@@ -24,7 +24,7 @@ The app has List, Board and Workload views and a task panel, limited to what thi
 
 ### 1.2 Out of scope
 
-Overview, Timeline, Calendar and Dashboard tabs; assignees and the People field type; Reference, Lookup, Formula, ID, Timer, Time tracking and Rollup fields; AI-generated fields and field libraries; subtasks; attachments; rich-text toolbars; emoji, likes and @mentions; due times and recurring tasks; project status; favourites; saved views; Share; feedback buttons. The window has no search box; agents and the CLI search.
+Overview, Timeline, Calendar and Dashboard tabs; assignees and the People field type; Reference, Lookup, Formula, ID, Timer, Time tracking and Rollup fields; AI-generated fields and field libraries; subtasks; attachments; rich-text toolbars; emoji, likes and @mentions; due times and recurring tasks; project status; favourites; saved views; Share; feedback buttons.
 
 ### 1.3 Requirements
 
@@ -155,9 +155,10 @@ Left to right, 16 pt side padding and 8 pt vertical padding:
 2. A 1 × 20 pt divider.
 3. **Add task** split button: the main part adds a task at the top of the first section (⌘N); the ˅ offers “Add section…” when sections are editable (section 4.6).
 4. **Workload only:** ‹ Today › navigation and the zoom menu.
-5. **Filter, Sort, Group, Options** (Options only on Board and Workload; the List’s “+” column header does that job).
-6. A divider, then the **project switcher**: a 10 pt colour square (grey for all), the project name or “All projects” and ˅. Its menu lists “All projects”, then every project as “Name · open count”, with a ✓ on the current one.
-7. The **settings cog** (⌘,).
+5. **Search:** a 220 pt text input with a magnifier and the placeholder “Search” (section 4.8).
+6. **Filter, Sort, Group, Options** (Options only on Board and Workload; the List’s “+” column header does that job).
+7. A divider, then the **project switcher**: a 10 pt colour square (grey for all), the project name or “All projects” and ˅. Its menu lists “All projects”, then every project as “Name · open count”, with a ✓ on the current one.
+8. The **settings cog** (⌘,).
 
 ### 3.3 Toolbar pills
 
@@ -312,7 +313,14 @@ Other groupings show the values the tasks have and offer no section editing.
 
 ### 4.8 Search
 
-The window has no search box. CLI and MCP search match the ID, title, description, comments and field values. They ignore case and accents (“zolw” finds “Żółw”) and every word must match.
+The toolbar's search field narrows every view (List, Board and Workload) to the tasks whose **title** contains the typed text, as it is typed. It ignores case and accents, folded the same way as the agents' search (“zolw” finds “Żółw”); leading and trailing spaces are ignored. It works together with Filter and the project switcher, and is not saved: it is empty when the app starts.
+
+- **/** (with no text being edited) puts the focus in it.
+- **Return** keeps the search and leaves the field, so ↑ ↓ then walk the matches.
+- **Esc** or the **×** inside the field clears it and leaves the field.
+- While a search is on, sections, board columns and workload groups without a match are hidden; adding and moving tasks still use every section.
+
+CLI and MCP search (`list_tasks` with `query`) is wider: it matches the ID, title, description, comments and field values, and every word must match.
 
 ## 5. Board view
 
@@ -658,6 +666,7 @@ Keys on the selected task work only while no text is being edited; while Setting
 | Keys | Action |
 | --- | --- |
 | ⌘N | New task (at the top of the first section) |
+| / | Focus the search field |
 | ⌘1 / ⌘2 / ⌘3 | List / Board / Workload |
 | ⇧⌘H | Show or hide completed tasks |
 | ⌘R | Reload from the database |

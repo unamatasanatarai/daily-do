@@ -712,6 +712,10 @@ enum UITests {
     static func runRendering(_ test: TestRunner) {
         test("Every view renders off-screen in every mode and grouping, with details, drafts and errors") {
             try withModel { model, ids in
+                model.search = "a"
+                try show(SearchField(), model, width: 300, height: 40)
+                SearchField.leave()
+                model.search = ""
                 _ = try model.store.createField(name: "Notes", type: .text)
                 _ = try model.store.createField(name: "Review", type: .date)
                 _ = try model.store.createField(name: "Points", type: .number)

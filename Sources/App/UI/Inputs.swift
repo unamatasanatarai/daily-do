@@ -388,21 +388,31 @@ struct TextInput: View {
     var submit: () -> Void = {}
     var cancel: (() -> Void)?
     var focusChanged: (Bool) -> Void = { _ in }
+    /// An SF Symbol shown before the text, such as the search's magnifier.
+    var icon: String?
+    /// Each change takes the focus (the "/" shortcut for search).
+    var focusRequest = 0
     @FocusState private var focused: Bool
     @State private var original = ""
 
     var body: some View {
-        TextField(placeholder, text: $text)
-            .textFieldStyle(.plain)
-            .focused($focused)
-            .onSubmit(submit)
-            .onExitCommand(perform: escape)
-            .onChange(of: focused) { now in
-                if now { original = text }
-                focusChanged(now)
+        HStack(spacing: 6) {
+            if let icon = icon {
+                Image(systemName: icon).font(.system(size: 11)).foregroundColor(Theme.inkSoft)
             }
-            .onAppear(perform: focusIfAsked)
-            .modifier(InputFrame(boxed: boxed, focused: focused))
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .onSubmit(submit)
+                .onExitCommand(perform: escape)
+        }
+        .onChange(of: focused) { now in
+            if now { original = text }
+            focusChanged(now)
+        }
+        .onChange(of: focusRequest) { _ in focused = true }
+        .onAppear(perform: focusIfAsked)
+        .modifier(InputFrame(boxed: boxed, focused: focused))
     }
 
     func focusIfAsked() {

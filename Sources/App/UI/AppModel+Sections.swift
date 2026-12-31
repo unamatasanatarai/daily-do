@@ -95,7 +95,14 @@ extension AppModel {
 
     /// The Filter popover's rules: completed tasks, due dates, blocked only, and select-field values.
     func passes(_ task: TaskItem) -> Bool {
-        passesCompleted(task) && passesDue(task) && (!state.blockedOnly || task.isBlocked) && passesFields(task)
+        passesCompleted(task) && passesDue(task) && (!state.blockedOnly || task.isBlocked) && passesFields(task) && passesSearch(task)
+    }
+
+    /// The toolbar's search: the title contains the typed text, ignoring case and accents ("zolw" finds "Żółw",
+    /// folded as the agents' search folds it). Titles only.
+    func passesSearch(_ task: TaskItem) -> Bool {
+        let words = Store.fold(search.trimmingCharacters(in: .whitespaces))
+        return words.isEmpty || Store.fold(task.title).contains(words)
     }
 
     func passesCompleted(_ task: TaskItem) -> Bool {
@@ -256,6 +263,13 @@ extension AppModel {
     /// One section per option (or project), with "No <field>" first when some tasks have no value.
     func columns() -> [BoardColumn] {
         columns(of: visibleTasks)
+    }
+
+    /// The sections the list and board show: while searching, only those with a match, so the results are not
+    /// buried among empty sections. Adding and moving still work on every section (`columns()`).
+    func shownColumns() -> [BoardColumn] {
+        let all = columns()
+        return search.isEmpty ? all : all.filter { !$0.tasks.isEmpty }
     }
 
     func columns(of visible: [TaskItem]) -> [BoardColumn] {
