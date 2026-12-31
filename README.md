@@ -7,6 +7,8 @@
 An offline, single-user task list for macOS that your AI assistant can drive. Think Asana, but local and simple:
 one SQLite file on your Mac, no account, no sync.
 
+The full product and technical specification, colours included, is in [SPEC.md](SPEC.md).
+
 ## Screenshots
 
 ![List view: tasks in collapsible project sections, with priority, status and custom-field chips](Resources/screenshots/list.png)
