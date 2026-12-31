@@ -1,0 +1,169 @@
+# Daily Do!
+
+<p align="center">
+  <img src="Resources/logo.png" width="420" alt="Daily Do! logo" />
+</p>
+
+An offline, single-user task list for macOS that your AI assistant can drive. Think Asana, but local and simple:
+one SQLite file on your Mac, no account, no sync.
+
+## The app
+
+A light, pastel window modelled on Asana: one top row with the three tabs, the toolbar, a project switcher (all
+projects, or one) and a settings cog, and a detail panel beside the view (over it on a narrow window). Settings (⌘,) hold everything you set up
+once: projects (add, rename, recolour from 15 warm pastels, delete), fields (add, edit options and colours, delete) and capacity
+(hours per day, working days, days off).
+
+- **List**: a table with Name, Due date, Estimate (hours, "6h"), Priority, Project and one column per custom field;
+  pick the ones to show from the "+" after the last column (only Name is required), including the read-only
+  Blocked by, Blocking, Created on, Last modified on and Completed on. A click on a title opens the task, a double
+  click renames it. Paste several lines into a new task row to add one task per line. Every cell
+  is edited in place (dropdowns for select fields, a month-grid date picker for dates and ranges). Columns resize,
+  reorder by dragging their header, and hide from *Options*. Click a column title to sort by it (again to reverse);
+right-click it to group, sort or hide. Rows sit in collapsible sections
+  (the options of the grouped field, or projects); drag rows between sections and sections to reorder them.
+  *Add task* rows let you type one task after another.
+- **Board**: one column per section, with task count and hours. Cards show priority and field chips, the due date,
+  an estimate badge, an hourglass when blocked and the comment count. Drag cards and columns; *Add section* at the end.
+- **Workload**: a timeline without ends (Days large/small, Weeks, Months; ‹ Today ›; scroll sideways for as
+  long as you like, and drag a bar to an edge to carry it further). The *Total Estimate* row charts hours per
+  day against capacity (mint, then butter from 80 %, rose above 100 %); hover a day for hours by project and what is
+  left. Each group has its own chart and lanes of bars. Drag a bar to move it (it skips to the next working day;
+  hold ⌥ to land anywhere), drag either end to resize it, drag a task from *Unscheduled* onto a day, or a bar back
+  to the tray. *Options* sets the colour, whether completed tasks count, hours per day, working days and days off.
+- **Detail panel**: Mark complete, the task ID, copy, duplicate, create a follow-up (a copy titled "Followup on: …",
+  blocked by the original), delete and close; then the title, due date,
+  dependencies (each row's "Blocked by ˅ / Blocking ˅" flips its direction and its task chip swaps the task; loops
+  are refused and leave the old dependency in place), project, the fields table, description, and Comments or All
+  activity (every change, by you, the AI or the CLI) with a comment box (⌘Return posts). Task IDs there link to
+  their task.
+
+Board cards show the fields ticked in *Options*; the list picks its columns with "+".
+Dates are always shown and typed as DD.MM.YYYY. Filter, Sort and Group are in every view; when one is on it shows
+as a tinted pill with its own ×.
+
+*Filter* (completed: hide / last 7 days / all; due dates; blocked only; field values), *Sort* (manual, start, due,
+created, modified, completed, name, estimate, priority, project or any field; click again to reverse) and *Groups*
+are remembered per project and view. The window has no search for now; agents and the CLI can still search. Changes made by your AI assistant appear within a second.
+
+| Shortcut | Action |
+|---|---|
+| ⌘N | New task at the top |
+| ⌘1 / ⌘2 / ⌘3 | List / Board / Workload |
+| ↑ / ↓ | Select the previous or next task |
+| ⌥↑ / ⌥↓ | Move the selected task up or down (manual sort) |
+| ⌘Return | Complete the selected task |
+| Delete | Delete the selected task (asks first) |
+| Esc | Close Settings or a prompt (or click the dimmed backdrop), the new task row, or the panel |
+| ⇧⌘H | Show or hide completed tasks |
+| ⌘R | Reload |
+
+## What a task has
+
+| Property | Notes |
+|---|---|
+| ID | `DD-12`. Everywhere also accepts `12` or `dd-12` |
+| Title, description | |
+| Completed | Open or complete, like Asana. **Not** tied to Status |
+| Priority | none, low, medium, high, urgent |
+| Project | One per task; created on first use |
+| Due date | One `due_date`, or a range from `start_date` to `due_date` |
+| Estimate | `estimate_hours`, spread evenly over the date range in the workload |
+| Custom fields | Your own fields of type text, number, select or date. **Status** is a select field seeded with *To do, In progress, Waiting, Done*; rename, reorder or add options freely |
+| Blocks / blocked by | "DD-2 blocks DD-4". A task is *blocked* while any task blocking it is still open. Cycles are refused |
+| Comments | Each one records who wrote it: you, the AI or the CLI |
+
+Search (CLI and MCP) matches every word anywhere in the ID, title, description, project, field values and comments, ignoring case
+and accents (`zolw` finds `Żółw`). A word written as a task ID (`DD-5`, `dd-05`, `#5`) finds that task.
+
+## Let an AI assistant use it (MCP)
+
+`DayDo mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server. Your assistant starts it and gets
+27 tools: `list_tasks`, `get_task`, `create_task`, `create_tasks`, `update_task`, `duplicate_task`, `follow_up_task`,
+`delete_task`, `add_comment`, `edit_comment`,
+`delete_comment`, `get_activity`, `link_tasks`, `unlink_tasks`, `list_projects`, `create_project`, `update_project`,
+`rename_project`, `delete_project`, `workload`, `get_settings`, `set_settings`, `list_fields`, `create_field`,
+`update_field`, `delete_option` and `delete_field`. Anything you can do in the window, the assistant can do too.
+
+The examples assume the app is in `/Applications`. The bundle is `Daily Do!.app`; the program inside it, the
+command and the data folder keep the plain name `DayDo`.
+
+**Claude Code**
+
+```sh
+claude mcp add daydo --scope user -- '/Applications/Daily Do!.app/Contents/MacOS/DayDo' mcp
+```
+
+**Claude Desktop**: Settings → Developer → Edit Config (`~/Library/Application Support/Claude/claude_desktop_config.json`), then restart Claude:
+
+```json
+{
+  "mcpServers": {
+    "daydo": { "command": "/Applications/Daily Do!.app/Contents/MacOS/DayDo", "args": ["mcp"] }
+  }
+}
+```
+
+**Codex**: `~/.codex/config.toml`
+
+```toml
+[mcp_servers.daydo]
+command = "/Applications/Daily Do!.app/Contents/MacOS/DayDo"
+args = ["mcp"]
+```
+
+**Antigravity**: Agent panel → `…` → MCP Servers → Manage MCP Servers → View raw config, and add the same
+`"daydo"` entry as for Claude Desktop under `"mcpServers"`.
+
+Then just ask: *"What's due this week?"*, *"Add 'Renew passport' for next Friday, 2 hours, high priority"*,
+*"Move DD-7 to In progress"*, *"Which tasks are blocked and by what?"*, *"How heavy is my next week?"*
+
+## Command line
+
+The same tools work from a shell, which also suits agents that prefer commands to MCP:
+
+```sh
+sudo ln -s '/Applications/Daily Do!.app/Contents/MacOS/DayDo' /usr/local/bin/daydo
+
+daydo add "Write report" priority=high start_date=2027-01-11 due_date=2027-01-15 estimate_hours=10 project=Work
+daydo update DD-4 'fields={"Status":"In progress"}'
+daydo search invoice
+daydo link blocker=DD-2 blocked=DD-4
+daydo workload from=2027-01-11 to=2027-01-17
+daydo tools          # every tool and its arguments
+```
+
+Output is JSON. `key=null` clears a value; objects and arrays are JSON (`'options=["A","B"]'` or `options=A,B`).
+
+## Data
+
+Everything lives in `~/Library/Application Support/DayDo/daydo.sqlite` (set `DAYDO_DB` to use another file).
+SQLite was chosen over a JSON file because the app and the AI write at the same time: SQLite keeps their writes from
+overwriting each other and never leaves a half-written file. JSON export and import are planned for backups.
+
+## Roadmap
+
+1. ~~Data layer: tasks, custom fields, relations, comments, search, workload~~
+2. ~~CLI and MCP server~~
+3. ~~Board view with drag and drop, task detail panel~~
+4. ~~List view with search and filters~~
+5. ~~Workload view: hours per day, drag to reschedule~~
+6. ~~Asana-style redesign: list table, sections, filters, workload timeline with capacity, activity history~~
+7. JSON export/import
+
+## Development
+
+| Command | What it does |
+|---|---|
+| `make test` | Unit tests (no windows are opened) |
+| `make debug` / `make run` | Fast single-architecture build / build and launch |
+| `ARCHS="arm64 x86_64" make build` | Universal release build |
+| `crap check` | Quality gate: CRAP score ≤ 6 for every function |
+| `ggrel` | Release (tests, DMG, GitHub release) |
+
+Swift 5.7+, AppKit window hosting SwiftUI views, system SQLite, no dependencies. Minimum macOS 12.7.6.
+UI tests render every view off-screen into a bitmap; no test opens a window.
+
+## License
+
+GPL-2.0. See [LICENSE](LICENSE).

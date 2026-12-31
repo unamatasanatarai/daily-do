@@ -1,0 +1,883 @@
+import AppKit
+
+/// The window's decisions: grouping, filters, sorting, sections, drafts, dragging, the workload and keys.
+enum ModelTests {
+    static func run(testRunner: TestRunner) {
+        runSections(testRunner)
+        runFiltersAndSort(testRunner)
+        runEditing(testRunner)
+        runDragging(testRunner)
+        runWorkload(testRunner)
+        runKeys(testRunner)
+    }
+
+    static func column(_ model: AppModel, _ title: String) -> BoardColumn {
+        model.columns().first { $0.title == title } ?? BoardColumn(id: "?", title: title, value: nil, colorIndex: 0, tasks: [])
+    }
+
+    // MARK: - Sections
+
+    static func runSections(_ test: TestRunner) {
+        test("Sections follow the grouping: a field's options, projects, or one list") {
+            try UITests.withModel { model, ids in
+                try expectEqual(model.columns().map(\.title), ["No Status", "To do", "In progress", "Waiting", "Done"])
+                try expectEqual(column(model, "In progress").tasks.map(\.id), [ids[0]])
+                try expectEqual(column(model, "In progress").hours, 4)
+                try expectEqual(model.columns()[0].colorIndex, 7)
+                try expectEqual(model.groupingTitle, "Status")
+                model.setGrouping(.project)
+                try expectEqual(model.grouping, .project)
+                try expectEqual(model.groupingTitle, "Project")
+                try expectEqual(model.columns().map(\.title), ["No project", "Work"])
+                model.setGrouping(.none)
+                try expectEqual(model.groupingTitle, "None")
+                try expectEqual(model.columns().map(\.title), ["All tasks"])
+                try expect(!model.canClearGrouping)
+                model.mode = .board
+                try expectEqual(model.grouping, .field("Status"))
+                try expect(!model.canClearGrouping)
+                model.state.grouping = "field:Missing"
+                try expectEqual(model.grouping, .field("Status"))
+                try expect(model.column("option:Done") != nil)
+            }
+        }
+
+        test("Grouping by priority or by any field; only projects and select options are editable sections") {
+            try UITests.withModel { model, ids in
+                _ = try model.store.createField(name: "Points", type: .number)
+                _ = try model.store.createField(name: "Due", type: .date)
+                var changes = TaskChanges()
+                changes.fields = ["Points": "10", "Due": "2027-02-01"]
+                _ = try model.store.updateTask(ids[0], changes)
+                changes.fields = ["Points": "9"]
+                _ = try model.store.updateTask(ids[1], changes)
+                model.reload()
+                try expect(model.sectionsEditable)
+                model.setGrouping(.priority)
+                try expectEqual(model.groupingTitle, "Priority")
+                try expectEqual(model.columns().map(\.title), ["No priority", "Urgent", "High", "Medium", "Low"])
+                try expectEqual(model.column("priority:high")?.tasks.map(\.id), [ids[0]])
+                try expect(!model.sectionsEditable)
+                try expect(model.chips(for: model.task(ids[0])!).allSatisfy { $0.text != "High" })
+                try expectEqual(model.sectionChange(to: model.column("priority:low")!).priority, .low)
+                try expectEqual(model.sectionChange(to: model.columns()[0]).priority, Priority.none)
+                model.addSection("Nope")
+                try expect(model.projects.count == 1 && !model.canEdit(model.column("priority:low")!))
+                model.setGrouping(.field("Points"))
+                try expectEqual(model.columns().map(\.title), ["No Points", "9", "10"])
+                try expectEqual(model.sectionChange(to: model.column("option:9")!).fields["Points"], "9")
+                model.setGrouping(.field("Due"))
+                try expectEqual(model.columns().map(\.title), ["No Due", "01.02.2027"])
+                try expect(!model.sectionsEditable)
+                try expectEqual(Grouping("priority").key, "priority")
+                try expect(Grouping.forColumn("project") == .project && Grouping.forColumn("priority") == .priority)
+                try expect(Grouping.forColumn("field:Points") == .field("Points") && Grouping.forColumn("due") == nil)
+                model.state.colorBy = "priority"
+                try expectEqual(model.colorIndex(of: model.task(ids[0])!), Theme.priorityIndex(.high))
+                try expectEqual(WorkloadOptions.colorByTitle("priority"), "Priority")
+                model.setGrouping(.none)
+                try expect(model.sectionChange(to: model.columns()[0]).project == nil)
+                model.setGrouping(.project)
+                model.projectFilter = nil
+                let work = model.newTaskChanges(in: model.column("project:Work")!)
+                try expect(work.project == .some("Work"))
+            }
+        }
+
+        test("Without select fields the board groups by project") {
+            try UITests.withModel { model, _ in
+                try model.store.deleteField("Status")
+                model.reload()
+                model.mode = .board
+                try expectEqual(model.grouping, .project)
+                try expect(model.fieldColumns([], nil).isEmpty)
+                try expectEqual(Grouping("none"), Grouping.none)
+                try expectEqual(Grouping("field:X").key, "field:X")
+            }
+        }
+
+        test("Sections can be added, renamed, recoloured, moved, collapsed and deleted") {
+            try UITests.withModel { model, ids in
+                model.addSection("  Review ")
+                model.addSection(" ")
+                try expectEqual(model.field("Status")?.options.last, "Review")
+                model.renameSection(column(model, "Review"), to: "QA")
+                model.renameSection(column(model, "No Status"), to: "Nope")
+                try expectEqual(model.field("Status")?.options.last, "QA")
+                model.moveSection("QA", before: "To do")
+                try expectEqual(model.field("Status")?.options.first, "QA")
+                model.moveSection("QA", before: "QA")
+                model.toggleCollapsed(column(model, "QA"))
+                try expect(model.isCollapsed(column(model, "QA")))
+                model.deleteSection(column(model, "In progress"))
+                model.deleteSection(column(model, "No Status"))
+                try expect(model.task(ids[0])?.fields["Status"] == nil)
+                try expect(model.field("Status")?.options.contains("In progress") == false)
+                model.setGrouping(.project)
+                model.addSection("Home")
+                try expectEqual(model.projects.map(\.name), ["Home", "Work"])
+                model.renameSection(column(model, "Home"), to: "House")
+                model.moveSection("House", before: "Work")
+                model.deleteSection(column(model, "House"))
+                try expectEqual(model.projects.map(\.name), ["Work"])
+            }
+        }
+
+        test("Chips show priority first and leave out the grouped field") {
+            try UITests.withModel { model, ids in
+                _ = try model.store.createField(name: "Size", type: .select, options: ["S", "L"])
+                model.reload()
+                model.setField(ids[0], "Size", "L")
+                let task = model.task(ids[0]) ?? TaskItem(id: 0, title: "")
+                try expectEqual(model.chips(for: task).map(\.text), ["High", "Work", "L"])
+                model.setGrouping(.project)
+                try expectEqual(model.chips(for: task).map(\.text), ["High", "In progress", "L"])
+                model.toggleColumn("field:Size")
+                model.toggleColumn("blocking")
+                model.toggleColumn("created")
+                try expect(!model.chips(for: task).contains { $0.text == "L" }, "a hidden field is not on the card")
+                try expect(model.chips(for: task).contains { $0.text.hasPrefix("Blocking DD-") && $0.color == 7 })
+                try expect(model.chips(for: task).contains { $0.text.hasPrefix("Created ") })
+                try expect(AppModel.readOnlyChip("blockedBy", task) == nil && AppModel.readOnlyChip("due", task) == nil)
+                try expect(AppModel.readOnlyChip("completed", task) == nil)
+                _ = try model.store.createField(name: "Due", type: .date)
+                model.reload()
+                model.setField(ids[0], "Due", "2027-02-01")
+                try expect(model.chips(for: model.task(ids[0])!).contains { $0.text == "01.02.2027" && $0.color == 7 })
+                try expect(CardFooter.shows(task, today: UITests.today, due: false, estimate: false) == (task.isBlocked || !task.comments.isEmpty))
+                model.toggleColumn("field:Size")
+                model.toggleColumn("blocking")
+                model.toggleColumn("created")
+                try expectEqual(model.colorIndex(of: task), model.projectColor("Work"))
+                model.state.colorBy = "none"
+                try expect(model.colorIndex(of: task) == nil)
+                model.state.colorBy = "field:Status"
+                try expectEqual(model.colorIndex(of: task), model.field("Status")?.color(of: "In progress"))
+            }
+        }
+    }
+
+    // MARK: - Filters and sort
+
+    static func runFiltersAndSort(_ test: TestRunner) {
+        test("Filters hide completed tasks, pick due dates, blocked tasks and field values") {
+            try UITests.withModel { model, ids in
+                try expect(!model.visibleTasks.contains { $0.id == ids[2] })
+                model.state.completed = "recent"
+                try expect(model.visibleTasks.contains { $0.id == ids[2] })
+                model.toggleShowCompleted()
+                try expectEqual(model.state.completed, "hide")
+                model.toggleShowCompleted()
+                try expectEqual(model.state.completed, "all")
+                model.toggleDueFilter(.overdue)
+                try expectEqual(model.visibleTasks.map(\.id), [ids[1]])
+                model.toggleDueFilter(.overdue)
+                model.toggleDueFilter(.none)
+                try expectEqual(model.visibleTasks.map(\.id), [ids[2], ids[3]])
+                model.clearFilters()
+                model.state.blockedOnly = true
+                try expectEqual(model.visibleTasks.map(\.id), [ids[1]])
+                model.state.blockedOnly = false
+                model.toggleFieldFilter("Status", "In progress")
+                try expectEqual(model.visibleTasks.map(\.id), [ids[0]])
+                try expectEqual(model.activeFilterCount, 1)
+                model.clearFilters()
+                try expectEqual(model.activeFilterCount, 0)
+                model.projectFilter = "Work"
+                try expectEqual(model.visibleTasks.map(\.id), [ids[0]])
+            }
+        }
+
+        test("Due filters know today, this week and next week") {
+            try UITests.withModel { model, _ in
+                var task = TaskItem(id: 1, title: "T")
+                task.dueDate = UITests.today
+                try expect(model.matches(task, .today) && model.matches(task, .thisWeek) && !model.matches(task, .nextWeek))
+                try expect(!model.matches(task, .none) && !model.matches(task, .overdue))
+                task.dueDate = "2027-01-12"
+                try expect(model.matches(task, .nextWeek))
+                model.state.due = ["Bogus"]
+                try expect(!model.passesDue(task))
+            }
+        }
+
+        test("Sorting by a key keeps empty values last and flips on a second click") {
+            try UITests.withModel { model, ids in
+                model.setGrouping(.none)
+                model.state.completed = "all"
+                try expect(model.isManualSort)
+                try expectEqual(model.sortLabel, "Sort")
+                model.setSort("due")
+                try expectEqual(model.columns()[0].tasks.map(\.id), [ids[1], ids[0], ids[2], ids[3]])
+                try expectEqual(model.sortLabel, "Sort: Due date ↑")
+                model.setSort("due")
+                try expectEqual(model.columns()[0].tasks.map(\.id), [ids[0], ids[1], ids[2], ids[3]])
+                try expectEqual(model.sortLabel, "Sort: Due date ↓")
+                model.setSort("field:Status")
+                try expectEqual(model.sortTitle, "Status")
+                try expectEqual(model.columns()[0].tasks.last?.id, ids[3])
+                model.state.sortKey = "manual"
+                try expectEqual(model.sortTitle, "Manual")
+                let task = model.task(ids[0]) ?? TaskItem(id: 0, title: "")
+                for key in AppModel.sortKeys {
+                    _ = AppModel.builtInSortValue(task, key)
+                }
+                try expectEqual(AppModel.builtInSortValue(task, "priority"), "3")
+                try expect(AppModel.builtInSortValue(model.task(ids[3]) ?? task, "priority") == nil)
+                try expectEqual(AppModel.builtInSortValue(task, "created"), String(format: "%012lld", ids[0]))
+                _ = try model.store.createField(name: "Points", type: .number)
+                _ = try model.store.createField(name: "Note", type: .text)
+                model.reload()
+                model.setField(ids[0], "Points", "5")
+                model.setField(ids[0], "Note", "Hello")
+                let edited = model.task(ids[0]) ?? task
+                try expect(model.fieldSortValue(edited, "Points")?.hasSuffix("0000000005.0000") == true)
+                try expectEqual(model.fieldSortValue(edited, "Note"), "hello")
+                try expect(model.fieldSortValue(edited, "Missing") == nil)
+            }
+        }
+    }
+
+    // MARK: - Editing
+
+    static func runEditing(_ test: TestRunner) {
+        test("Model edits tasks, relations and comments, and reports errors") {
+            try UITests.withModel { model, ids in
+                model.toggleCompleted(ids[1])
+                try expect(model.task(ids[1])?.completed == true)
+                model.rename(ids[1], "Bravo two")
+                model.rename(ids[1], " ")
+                try expectEqual(model.task(ids[1])?.title, "Bravo two")
+                model.setDescription(ids[1], "Words")
+                model.setDescription(ids[1], "Words")
+                try expectEqual(model.task(ids[1])?.description, "Words")
+                model.setPriority(ids[1], .low)
+                model.setProject(ids[1], "Work")
+                model.setEstimate(ids[1], "2,5")
+                model.setEstimate(ids[1], "lots")
+                try expectEqual(model.task(ids[1])?.estimateHours, 2.5)
+                model.setEstimate(ids[1], "")
+                try expect(model.task(ids[1])?.estimateHours == nil)
+                model.unlink(blocker: ids[0], blocked: ids[1])
+                model.addDependency(ids[1], ids[3], blockedBy: true)
+                model.addDependency(ids[1], ids[0], blockedBy: false)
+                try expectEqual(model.task(ids[1])?.blockedBy, [ids[3]])
+                try expectEqual(model.task(ids[1])?.blocks, [ids[0]])
+                let bravo = model.task(ids[1]) ?? TaskItem(id: 0, title: "")
+                try expectEqual(model.dependencyCandidates(for: bravo, blockedBy: true, query: "").map(\.id), [ids[2]])
+                let blocking = Dependency(other: ids[0], blockedBy: false)
+                try expectEqual(AppModel.dependencies(of: model.task(ids[1]) ?? bravo), [Dependency(other: ids[3], blockedBy: true), blocking])
+                model.changeDependency(ids[1], from: blocking, to: Dependency(other: ids[0], blockedBy: true))
+                try expectEqual(model.task(ids[1])?.blockedBy.sorted(), [ids[0], ids[3]].sorted())
+                try expect(model.task(ids[1])?.blocks.isEmpty == true)
+                model.changeDependency(ids[1], from: Dependency(other: ids[0], blockedBy: true), to: Dependency(other: ids[2], blockedBy: true))
+                try expectEqual(model.task(ids[1])?.blockedBy.sorted(), [ids[2], ids[3]].sorted())
+                model.changeDependency(ids[1], from: Dependency(other: ids[2], blockedBy: true), to: Dependency(other: ids[2], blockedBy: true))
+                model.errorMessage = nil
+                model.link(blocker: ids[1], blocked: ids[0])
+                model.changeDependency(ids[1], from: Dependency(other: ids[2], blockedBy: true), to: Dependency(other: ids[0], blockedBy: true))
+                try expect(model.errorMessage != nil, "a loop is refused")
+                try expect(model.task(ids[1])?.blockedBy.contains(ids[2]) == true, "and the old dependency stays")
+                let edited = model.task(ids[1]) ?? bravo
+                try expect(model.dependencyCandidates(for: edited, blockedBy: false, query: "", replacing: Dependency(other: ids[3], blockedBy: true)).contains { $0.id == ids[2] } == false)
+                model.changeDependency(ids[1], from: Dependency(other: ids[2], blockedBy: true), to: nil)
+                try expect(model.task(ids[1])?.blockedBy.contains(ids[2]) == false)
+                model.errorMessage = nil
+                model.addComment(ids[1], "Hi")
+                let comment = model.task(ids[1])?.comments.first
+                model.editComment(comment?.id ?? 0, "Hello")
+                try expectEqual(model.task(ids[1])?.comments.first?.body, "Hello")
+                model.deleteComment(comment?.id ?? 0)
+                try expectEqual(model.task(ids[1])?.comments.count, 0)
+                try expect(model.activity(for: ids[1]).count > 3)
+                model.link(blocker: ids[0], blocked: ids[0])
+                try expectEqual(model.errorMessage, "A task cannot block itself")
+            }
+        }
+
+        test("Dragging a bar highlights the column under its left end, and stops when the drag ends") {
+            try UITests.withModel { model, ids in
+                let width = model.zoom.dayWidth
+                model.beginBarDrag(ids[0])
+                model.hoverColumn(first: 3, offset: width * 2.4)
+                try expectEqual(model.dropColumn, 5)
+                model.hoverColumn(first: 3, offset: -width * 0.6)
+                try expectEqual(model.dropColumn, 2)
+                _ = model.endBarDrag(0)
+                try expect(model.dropColumn == nil)
+            }
+        }
+
+        test("Model duplicates, copies, and deletes after confirmation") {
+            try UITests.withModel { model, ids in
+                model.duplicate(ids[0])
+                try expectEqual(model.selectedTask?.title, "Copy of Alpha")
+                try expectEqual(model.selectedTask?.estimateHours, 4)
+                model.duplicate(999)
+                model.followUp(ids[0])
+                try expectEqual(model.selectedTask?.title, "Followup on: Alpha")
+                try expectEqual(model.selectedTask?.estimateHours, 4)
+                try expectEqual(model.selectedTask?.blockedBy, [ids[0]])
+                try expectEqual(model.task(ids[0])?.blocks.contains(model.selectedID ?? 0), true)
+                let board = NSPasteboard(name: NSPasteboard.Name("daydo-test-\(UUID().uuidString)"))
+                model.copyID(ids[0], to: board)
+                try expectEqual(board.string(forType: .string), TaskID.format(ids[0]))
+                board.releaseGlobally()
+                model.selectedID = ids[1]
+                model.pendingDeleteID = ids[1]
+                model.confirmDeletePresented(true)
+                try expectEqual(model.pendingDeleteID, ids[1])
+                model.confirmDelete()
+                try expect(model.task(ids[1]) == nil && model.selectedID == nil && model.pendingDeleteID == nil)
+                model.pendingDeleteID = ids[3]
+                model.confirmDeletePresented(false)
+                try expect(model.pendingDeleteID == nil)
+            }
+        }
+
+        test("Model creates, renames, recolours and deletes projects and fields") {
+            try UITests.withModel { model, _ in
+                model.submit(.newProject, "Home")
+                try expectEqual(model.projectFilter, "Home")
+                model.submit(.renameProject("Home"), "House")
+                try expectEqual(model.projectFilter, "House")
+                model.renameProject("Work", to: "Job")
+                try expectEqual(model.projectFilter, "House")
+                model.setProjectColor("House", 4)
+                try expectEqual(model.projectColor("House"), Theme.project(4))
+                model.deleteProject("Job")
+                model.deleteProject("House")
+                try expect(model.projectFilter == nil && model.projects.isEmpty)
+                model.saveField(original: nil, name: "Size", type: .select, options: ["S", "M"], colors: [1, 2])
+                model.saveField(original: "Size", name: "Tier", type: .select, options: ["S", "M", "L"], colors: [1, 2, 3])
+                try expectEqual(model.field("Tier")?.options, ["S", "M", "L"])
+                model.deleteField("Tier")
+                try expect(model.field("Tier") == nil)
+                model.submit(.newSection, "Later")
+                try expectEqual(model.field("Status")?.options.last, "Later")
+                model.submit(.renameSection(column(model, "Later")), "Someday")
+                try expectEqual(model.field("Status")?.options.last, "Someday")
+                try expect(model.namePrompt == nil)
+                try expectEqual(NamePrompt.renameProject("X").initial, "X")
+                try expectEqual(NamePrompt.newSection.id, "New section")
+                try expectEqual(NamePrompt.renameSection(column(model, "Done")).title, "Rename section")
+                try expectEqual(NamePrompt.newProject.initial, "")
+            }
+        }
+
+        test("Dates are picked, ranged and cleared; estimates take hours with or without the unit") {
+            try UITests.withModel { model, ids in
+                let id = ids[3]
+                model.setDates(id, start: nil, due: "2027-01-09")
+                try expectEqual(model.task(id)?.dueDate, "2027-01-09")
+                model.setDates(id, start: "2027-01-10", due: "2027-01-10")
+                try expect(model.task(id)?.startDate == nil && model.task(id)?.dueDate == "2027-01-10")
+                model.clearDates(id)
+                try expect(model.task(id)?.dueDate == nil)
+                model.setEstimate(id, "6h")
+                try expectEqual(model.task(id)?.estimateHours, 6)
+                model.setEstimate(id, "1,5 h")
+                try expectEqual(model.task(id)?.estimateHours, 1.5)
+                model.setEstimate(id, "lots")
+                try expectEqual(model.task(id)?.estimateHours, 1.5)
+                let before = AppModel.pick("2027-01-03", start: "2027-01-05", due: "2027-01-08", editingStart: false)
+                try expect(before.start == "2027-01-03" && before.due == "2027-01-03", "the due date never goes before the start")
+                let start = AppModel.pick("2027-01-03", start: nil, due: "2027-01-08", editingStart: true)
+                try expect(start.start == "2027-01-03" && start.due == "2027-01-08")
+                let due = AppModel.pick("2027-01-09", start: "2027-01-05", due: "2027-01-08", editingStart: false)
+                try expect(due.start == "2027-01-05" && due.due == "2027-01-09")
+                let editing = AppModel.pick("2027-01-10", start: nil, due: "2027-01-08", editingStart: true)
+                try expect(editing.start == "2027-01-10" && editing.due == "2027-01-10")
+                let fresh = AppModel.pick("2027-01-10", start: nil, due: nil, editingStart: true)
+                try expect(fresh.start == "2027-01-10" && fresh.due == "2027-01-10")
+            }
+        }
+
+        test("A new-task row opens its collapsed section, stays where it was asked for, and says where to scroll") {
+            try UITests.withModel { model, _ in
+                model.toggleCollapsed(column(model, "Waiting"))
+                try expect(model.isCollapsed(column(model, "Waiting")))
+                try expect(model.draftPlace == nil && TaskListView.target(nil) == nil)
+                model.startDraft(in: column(model, "Waiting"), atTop: true)
+                try expect(!model.isCollapsed(column(model, "Waiting")), "a new task opens its collapsed section")
+                try expectEqual(model.draftPlace, "option:Waiting|true|4")
+                try expect(TaskListView.target(model.draft).map { $0.id == "option:Waiting" && $0.anchor == .top } == true)
+                model.draft?.title = "Top one"
+                model.commitDraft(keepOpen: true)
+                try expect(model.draft?.atTop == true, "the next one opens in the same place")
+                try expectEqual(model.draftPlace, "option:Waiting|true|5")
+                model.cancelDraft()
+                model.startDraft(in: column(model, "Waiting"))
+                try expect(TaskListView.target(model.draft).map { $0.id == "option:Waiting:end" && $0.anchor == .bottom } == true)
+                try expectEqual(ColumnLines.edges(300, [100, 50]), [300, 400, 450])
+                model.cancelDraft()
+            }
+        }
+
+        test("Drafts create tasks in their section, at the top or the end") {
+            try UITests.withModel { model, ids in
+                model.startDraft(in: column(model, "Waiting"))
+                model.draft?.title = "Wait for paint"
+                model.commitDraft(keepOpen: true)
+                try expectEqual(model.draft?.columnID, "option:Waiting")
+                try expectEqual(column(model, "Waiting").tasks.map(\.title), ["Wait for paint"])
+                model.commitDraft(keepOpen: false)
+                try expect(model.draft == nil)
+                model.commitDraft(keepOpen: false)
+                model.startDraft(in: column(model, "In progress"), atTop: true)
+                model.draft?.title = "First"
+                model.commitDraft(keepOpen: false)
+                try expectEqual(column(model, "In progress").tasks.map(\.title), ["First", "Alpha"])
+                model.projectFilter = "Work"
+                model.setGrouping(.project)
+                model.startDraft(in: nil, atTop: true)
+                model.draft?.title = "In project"
+                model.commitDraft(keepOpen: false)
+                try expect(model.tasks.contains { $0.title == "In project" && $0.project == "Work" })
+                model.startDraft(in: nil)
+                model.cancelDraft()
+                try expect(model.draft == nil)
+                _ = ids
+            }
+        }
+
+        test("List columns hide, resize, reorder and name their sort") {
+            try UITests.withModel { model, _ in
+                try expectEqual(model.listColumns.map(\.id), ["due", "estimate", "priority", "project", "field:Status"])
+                try expect(!model.shows("blockedBy") && !model.shows("completed"), "the read-only columns start hidden")
+                model.toggleColumn("blockedBy")
+                model.toggleColumn("created")
+                try expectEqual(model.listColumns.map(\.id).filter { AppModel.hiddenByDefault.contains($0) }, ["blockedBy", "created"])
+                model.toggleColumn("blockedBy")
+                model.toggleColumn("created")
+                try expect(model.allListColumns.count == 10)
+                var linked = TaskItem(id: 9, title: "L")
+                linked.blockedBy = [7, 3]
+                try expectEqual(AppModel.builtInSortValue(linked, "blockedBy"), "000000000003")
+                linked.blocks = [4]
+                linked.dueDate = "2027-01-02"
+                linked.updatedAt = "u"
+                linked.priority = .high
+                try expectEqual(AppModel.builtInSortValue(linked, "blocking"), "000000000004")
+                try expectEqual(AppModel.builtInSortValue(linked, "due"), "2027-01-02")
+                try expectEqual(AppModel.builtInSortValue(linked, "updated"), "u")
+                try expectEqual(AppModel.builtInSortValue(linked, "created"), "000000000009")
+                try expect(AppModel.builtInSortValue(linked, "priority") != nil && AppModel.builtInSortValue(linked, "name") != nil)
+                linked.blocks = []
+                linked.priority = .none
+                try expect(AppModel.builtInSortValue(linked, "priority") == nil)
+                try expect(AppModel.builtInSortValue(linked, "blocking") == nil)
+                try expectEqual(Format.stamp("2027-01-06T10:00:00Z"), "06.01.2027")
+                try expectEqual(Format.stamp(nil), "")
+                linked.createdAt = "c"
+                try expectEqual(ReadOnlyCell.refs(linked, "blockedBy"), [7, 3])
+                try expect(ReadOnlyCell.refs(linked, "created") == nil && ReadOnlyCell.refs(linked, "blocking") == [])
+                try expectEqual(ReadOnlyCell.stamp(linked, "created"), "c")
+                try expect(ReadOnlyCell.stamp(linked, "completed") == nil && ReadOnlyCell.stamp(linked, "x") == nil)
+                try expectEqual(LoadColumn.number(0), "")
+                try expectEqual(LoadColumn.number(2.25), "2.3")
+                try expect(LoadColumn.numberColor(.over) == Theme.danger && LoadColumn.numberColor(.light) == Theme.ink)
+                model.toggleColumn("project")
+                model.toggleColumn("priority")
+                try expect(!model.listColumns.contains { $0.id == "priority" })
+                model.resizeColumn("due", to: 10)
+                model.resizeColumn("name", to: 9000)
+                try expectEqual(model.listColumns.first?.width, 60)
+                try expectEqual(model.nameWidth, 600)
+                model.moveColumn("field:Status", before: "due")
+                try expectEqual(model.listColumns.first?.id, "field:Status")
+                try expectEqual(model.tableWidth, 600 + 140 + 60 + 100 + AppModel.addColumnWidth)
+                try expectEqual(model.customField("field:Status")?.name, "Status")
+                try expect(model.customField("due") == nil)
+                try expect(!model.dropColumn(before: "due"))
+                _ = model.beginDrag(.column("due"))
+                try expect(model.dropColumn(before: "field:Status"))
+                try expectEqual(model.listColumns.first?.id, "due")
+                model.moveColumn("name", before: "due")
+                try expectEqual(model.listColumns.first?.id, "due")
+                model.moveColumn("estimate", before: "name")
+                try expectEqual(model.listColumns.first?.id, "estimate")
+                model.setSort("estimate")
+                try expectEqual(model.sortArrow(forColumn: "estimate"), "↑")
+                model.setSort("estimate")
+                try expectEqual(model.sortArrow(forColumn: "estimate"), "↓")
+                try expect(model.sortArrow(forColumn: "due") == nil)
+                Theme.resizeCursor(true)
+                Theme.resizeCursor(false)
+            }
+        }
+
+        test("View layouts are saved per project and view") {
+            try UITests.withModel { model, _ in
+                model.setGrouping(.project)
+                model.mode = .board
+                try expectEqual(model.state.grouping, "field:Status")
+                model.mode = .list
+                try expectEqual(model.state.grouping, "project")
+                model.projectFilter = "Work"
+                try expectEqual(model.state, ViewState())
+                try expectEqual(model.stateKey, "view:Work|List")
+            }
+        }
+    }
+
+    // MARK: - Dragging
+
+    static func runDragging(_ test: TestRunner) {
+        test("Anchors place a dropped task before its target or at the column end") {
+            let order: [Int64] = [1, 2, 3, 4]
+            try expect(AppModel.anchor(placing: 2, before: 2, column: [2], order: order) == nil)
+            try expect(AppModel.anchor(placing: 4, before: 1, column: [1], order: order) == .some(nil))
+            try expect(AppModel.anchor(placing: 4, before: 3, column: [3], order: order) == .some(2))
+            try expect(AppModel.anchor(placing: 1, before: nil, column: [2, 3], order: order) == .some(3))
+            try expect(AppModel.anchor(placing: 1, before: nil, column: [], order: order) == nil)
+            try expect(AppModel.anchor(placing: 1, before: 9, column: [], order: order) == nil)
+        }
+
+        test("Dropping a task changes its section and order; dropping a section moves it") {
+            try UITests.withModel { model, ids in
+                try expect(!model.drop(on: model.columns()[0], before: nil), "nothing dragged")
+                let provider = model.beginDrag(ids[3])
+                try expect(provider.canLoadObject(ofClass: NSString.self))
+                try expect(model.drop(on: column(model, "In progress"), before: ids[0]))
+                try expectEqual(column(model, "In progress").tasks.map(\.id), [ids[3], ids[0]])
+                _ = model.beginDrag(ids[3])
+                try expect(model.drop(on: column(model, "In progress"), before: nil))
+                try expectEqual(column(model, "In progress").tasks.map(\.id), [ids[0], ids[3]])
+                try expect(!model.showsDropLine(in: column(model, "In progress"), before: nil), "nothing dragged: no line")
+                _ = model.beginDrag(ids[3])
+                try expect(!model.showsDropLine(in: column(model, "In progress"), before: nil), "where it already is: no line")
+                try expect(model.showsDropLine(in: column(model, "In progress"), before: ids[0]), "a real move: line")
+                try expect(model.showsDropLine(in: column(model, "To do"), before: nil), "another section: line")
+                model.setSort("due")
+                try expect(!model.showsDropLine(in: column(model, "To do"), before: nil), "under a sort it would not land at the line")
+                model.clearSort()
+                try expect(!model.drop(on: column(model, "In progress"), before: nil), "dropped where it already is: refused, so it slides back")
+                _ = model.beginDrag(ids[3])
+                try expect(!model.drop(on: column(model, "In progress"), before: ids[3]), "dropped on itself")
+                _ = model.beginDrag(.section("To do"))
+                try expect(!model.showsDropLine(in: column(model, "To do"), before: nil), "sections get no row line")
+                try expect(!model.drop(on: column(model, "To do"), before: nil), "a section dropped on itself")
+                _ = model.beginDrag(.section("Done"))
+                try expect(model.drop(on: column(model, "To do"), before: nil))
+                try expectEqual(model.field("Status")?.options.first, "Done")
+                _ = model.beginDrag(.column("due"))
+                try expect(!model.drop(on: column(model, "To do"), before: nil))
+                model.setGrouping(.none)
+                _ = model.beginDrag(ids[3])
+                try expect(model.drop(on: model.columns()[0], before: ids[0]))
+                model.setGrouping(.project)
+                _ = model.beginDrag(ids[3])
+                try expect(model.drop(on: column(model, "Work"), before: nil))
+                try expectEqual(model.task(ids[3])?.project, "Work")
+            }
+        }
+
+        test("⌥-arrows nudge a task within its section") {
+            try UITests.withModel { model, ids in
+                model.setGrouping(.none)
+                let order = { model.columns()[0].tasks.map(\.id) }
+                try expectEqual(order(), [ids[0], ids[1], ids[3]])
+                model.nudge(ids[3], by: -1)
+                try expectEqual(order(), [ids[0], ids[3], ids[1]])
+                model.nudge(ids[3], by: -1)
+                try expectEqual(order(), [ids[3], ids[0], ids[1]])
+                model.nudge(ids[3], by: -1)
+                model.nudge(ids[3], by: 1)
+                try expectEqual(order(), [ids[0], ids[3], ids[1]])
+                try expectEqual(AppModel.before(ids[0], model.tasks), nil)
+                try expectEqual(AppModel.before(ids[1], model.tasks), ids[3])
+            }
+        }
+    }
+
+    // MARK: - Workload
+
+    static func runWorkload(_ test: TestRunner) {
+        test("Workload shows four weeks from last Monday, zooms and moves") {
+            try UITests.withModel { model, ids in
+                // 28 days in view from last Monday, and a screenful drawn either side for scrolling.
+                try expectEqual(model.workloadDates.first, Day.adding(-28, to: "2026-12-28"))
+                try expectEqual(model.workloadDates.count, 28 * 3)
+                try expectEqual(model.workloadDays().first { $0.date == UITests.today }?.hours, 2)
+                try expectEqual(model.unscheduledTasks.map(\.id), [ids[3]])
+                model.shiftWorkload(1)
+                try expectEqual(model.workloadStart, "2027-01-04")
+                model.showToday()
+                try expectEqual(model.workloadStart, "2026-12-28")
+                model.state.zoom = WorkloadZoom.months.rawValue
+                model.fitTimeline(width: 700, left: 210)
+                try expectEqual(model.workloadDates.count, 101 * 3)
+                try expectEqual(model.timelineEdges, 210...910)
+                model.state.zoom = WorkloadZoom.daysLarge.rawValue
+                model.fitTimeline(width: 640, left: 210)
+                try expectEqual(model.workloadVisibleDays, 11)
+                for zoom in WorkloadZoom.allCases {
+                    try expect(zoom.dayWidth > 0 && zoom.step > 0 && zoom.id == zoom.rawValue)
+                }
+                try expectEqual(model.monthSpans().map(\.title).contains("December 2026"), true)
+                try expectEqual(model.day(at: model.workloadPad), "2026-12-28")
+                try expectEqual(MonthRow.inset(start: 0, width: 1000, left: 0), 8)
+                try expectEqual(MonthRow.inset(start: 0, width: 1000, left: 300), 308)
+                try expectEqual(MonthRow.inset(start: 0, width: 1000, left: 950), 880)
+                try expectEqual(MonthRow.inset(start: 500, width: 100, left: 0), 8)
+                try expect(model.day(at: -1) == nil)
+            }
+        }
+
+        test("The workload scrolls without end, at the edges while dragging, and keeps the dragged bar") {
+            try UITests.withModel { model, ids in
+                try expect(AppModel.split(100, dayWidth: 64) == (1, 36))
+                try expect(AppModel.split(-10, dayWidth: 64) == (-1, 54))
+                // A short scroll only moves the picture; the start date stays and nothing is worked out again.
+                let before = model.workloadStart
+                model.scrollWorkload(by: 100)
+                try expect(model.workloadStart == before && model.workloadOffset == 100)
+                model.scrollWorkload(by: -200)
+                try expect(model.workloadStart == before && model.workloadOffset == -100)
+                // The native scroll view: scrolling it only moves the picture; once the scroll has stopped, far
+                // scrolls move the start date and put the view back by the days moved.
+                model.showToday()
+                let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+                scrollView.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 64 * 28 * 3, height: 100))
+                model.workloadScroll.margin = 64 * 28
+                model.workloadScroll.attach(scrollView)
+                model.workloadScroll.attach(scrollView)
+                try expectEqual(Double(scrollView.contentView.bounds.origin.x), 64 * 28)
+                scrollView.contentView.scroll(to: NSPoint(x: 64 * 28 + 30, y: 0))
+                try expect(model.workloadOffset == 30 && model.workloadStart == "2026-12-28")
+                scrollView.contentView.scroll(to: NSPoint(x: 64 * 28 + 64 * 25 + 5, y: 0))
+                try expect(model.workloadStart == "2026-12-28" && model.workloadScroll.settleTimer != nil, "nothing loads while scrolling")
+                NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
+                model.workloadScroll.settle()
+                try expect(model.workloadStart == "2026-12-28" && model.workloadScroll.live, "nor during a trackpad's momentum")
+                NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
+                model.workloadScroll.settle()
+                try expectEqual(model.workloadStart, Day.adding(25, to: "2026-12-28"))
+                try expectEqual(model.workloadOffset, 5)
+                try expectEqual(Double(scrollView.contentView.bounds.origin.x), 64 * 28 + 5)
+                let hook = ScrollHook(scroll: model.workloadScroll, margin: 64 * 28)
+                UITests.render(hook)
+                ScrollHook.HookView().viewDidMoveToWindow()
+                model.showToday()
+                model.scrollWorkload(by: 64 * 400 + 10)
+                try expectEqual(model.workloadStart, Day.adding(400, to: "2026-12-28"))
+                try expectEqual(model.workloadOffset, 10)
+                model.scrollWorkload(by: -(64 * 800 + 20))
+                try expectEqual(model.workloadStart, Day.adding(-401, to: "2026-12-28"))
+                try expectEqual(model.workloadOffset, 54)
+                model.showToday()
+                try expectEqual(model.workloadOffset, 0)
+                try expectEqual(AppModel.edgeSpeed(at: 500, edges: 200...900), 0)
+                try expectEqual(AppModel.edgeSpeed(at: 200, edges: 200...900), -16)
+                try expectEqual(AppModel.edgeSpeed(at: 870, edges: 200...900), 8)
+                try expectEqual(AppModel.edgeSpeed(at: 2000, edges: 200...900), 16)
+                model.beginBarDrag(ids[0])
+                model.scrollAtEdge(4)
+                try expect(model.edgeTimer != nil)
+                model.scrollAtEdge(6)
+                model.scrollWorkload(by: 64 * 10)
+                model.shiftWorkload(10)
+                try expect(model.workloadGroups().flatMap { $0.lanes.flatMap { $0 } }.contains { $0.id == ids[0] }, "the dragged bar stays")
+                try expectEqual(model.endBarDrag(-640 + 70), 1)
+                try expect(model.edgeTimer == nil && model.draggingBar == nil && model.dragScroll == 0)
+                try expect(!model.workloadGroups().flatMap { $0.lanes.flatMap { $0 } }.contains { $0.id == ids[0] })
+                var task = TaskItem(id: 5, title: "Far")
+                task.startDate = "2027-03-01"
+                task.dueDate = "2027-03-03"
+                let kept = AppModel.bars([task], ["2027-01-01", "2027-01-02"], keep: 5).first
+                try expect(kept?.first == 59 && kept?.last == 61)
+                try expect(AppModel.bars([task], ["2027-01-01", "2027-01-02"]).isEmpty)
+                let group = WorkloadGroup(id: "g", title: "", colorIndex: 0, lanes: [[kept!], [kept!]], days: [])
+                try expectEqual(WorkloadLanes.placed(group).map(\.lane), [0, 1])
+            }
+        }
+
+        test("Workload groups pack bars into lanes and follow the filters") {
+            try UITests.withModel { model, ids in
+                let groups = model.workloadGroups()
+                try expectEqual(groups.map(\.title), ["To do", "In progress"])
+                try expectEqual(groups[1].lanes.first?.first, WorkloadBar(task: model.task(ids[0]) ?? TaskItem(id: 0, title: ""), first: 9 + model.workloadPad, last: 10 + model.workloadPad))
+                model.setGrouping(.none)
+                try expectEqual(model.workloadGroups().map(\.id), ["all"])
+                model.state.countCompleted = false
+                model.setDates(ids[2], start: nil, due: UITests.today)
+                try expect(!model.workloadTasks.contains { $0.id == ids[2] })
+                let bars = [WorkloadBar(task: TaskItem(id: 1, title: "A"), first: 0, last: 3),
+                            WorkloadBar(task: TaskItem(id: 2, title: "B"), first: 2, last: 4),
+                            WorkloadBar(task: TaskItem(id: 3, title: "C"), first: 4, last: 5)]
+                try expectEqual(AppModel.pack(bars).map { $0.map(\.id) }, [[1, 3], [2]])
+                var pill = TaskItem(id: 5, title: "Pill")
+                pill.dueDate = UITests.today
+                let pills = [WorkloadBar(task: pill, first: 0, last: 0), WorkloadBar(task: TaskItem(id: 6, title: "N"), first: 1, last: 1)]
+                try expectEqual(AppModel.pack(pills, pillDays: 3).count, 2)
+                try expectEqual(AppModel.pack(pills).count, 1)
+                try expectEqual(model.pillDays, 3)
+                var early = TaskItem(id: 4, title: "Early")
+                early.dueDate = "2020-01-01"
+                try expect(AppModel.bars([early], model.workloadDates).isEmpty)
+                try expect(AppModel.bars([early], []).isEmpty)
+            }
+        }
+
+        test("Bars move by working days, resize at either end, and drop from the tray") {
+            try UITests.withModel { model, ids in
+                let before = model.task(ids[0])?.dueDate
+                model.finishMove(ids[0], by: 1, toTray: false, snap: false)
+                try expectEqual(model.task(ids[0])?.dueDate, before.flatMap { Day.adding(1, to: $0) })
+                model.finishMove(ids[0], by: 0, toTray: true, snap: false)
+                try expect(model.task(ids[0])?.dueDate == nil)
+                model.setDates(ids[0], start: "2027-01-06", due: "2027-01-07")
+                let settings = WorkSettings()
+                var task = TaskItem(id: 1, title: "T")
+                try expect(AppModel.shift(task, by: 1, snap: true, settings: settings).due == nil)
+                task.startDate = "2027-01-07"
+                task.dueDate = "2027-01-08"
+                let snapped = AppModel.shift(task, by: 2, snap: true, settings: settings)
+                try expect(snapped.start == "2027-01-11" && snapped.due == "2027-01-12")
+                let free = AppModel.shift(task, by: 2, snap: false, settings: settings)
+                try expect(free.start == "2027-01-09" && free.due == "2027-01-10")
+                try expectEqual(AppModel.daysToWork(from: "2027-01-09", WorkSettings(workingDays: [])), 0)
+                let wider = AppModel.resized(task, startEdge: false, by: 3)
+                try expect(wider?.start == "2027-01-07" && wider?.due == "2027-01-11")
+                let crossed = AppModel.resized(task, startEdge: true, by: 5)
+                try expect(crossed?.start == "2027-01-08" && crossed?.due == "2027-01-08")
+                try expect(AppModel.resized(TaskItem(id: 2, title: "U"), startEdge: true, by: 1) == nil)
+                model.moveBar(ids[0], by: 1, snap: true)
+                try expect(model.task(ids[0])?.startDate == "2027-01-07" && model.task(ids[0])?.dueDate == "2027-01-08")
+                model.moveBar(ids[0], by: 0, snap: true)
+                model.resizeBar(ids[0], startEdge: false, by: 1)
+                try expectEqual(model.task(ids[0])?.dueDate, "2027-01-09")
+                model.resizeBar(ids[0], startEdge: false, by: 0)
+                try expect(!model.dropOnTimeline("2027-01-12"))
+                _ = model.beginDrag(ids[3])
+                try expect(model.dropOnTimeline("2027-01-12"))
+                try expectEqual(model.task(ids[3])?.dueDate, "2027-01-12")
+                _ = model.beginDrag(ids[3], fromDay: "2027-01-12")
+                try expect(model.dropOnTimeline("2027-01-13"))
+                try expectEqual(model.task(ids[3])?.dueDate, "2027-01-13")
+                try expect(!model.dropOnUnscheduled())
+                _ = model.beginDrag(ids[3])
+                try expect(model.dropOnUnscheduled())
+                try expect(model.task(ids[3])?.dueDate == nil)
+            }
+        }
+
+        test("Settings edits keep capacity, working days and days off") {
+            let settings = WorkSettings()
+            try expectEqual(settings.with(capacity: "6,5").capacityHours, 6.5)
+            try expectEqual(settings.with(capacity: "lots").capacityHours, 8)
+            try expect(settings.toggling(7).workingDays.contains(7))
+            try expect(!settings.toggling(2).workingDays.contains(2))
+            let off = settings.adding(dayOff: " 2027-01-08 ")
+            try expect(off.daysOff == ["2027-01-08"] && off.removing(dayOff: "2027-01-08").daysOff.isEmpty)
+            try UITests.withModel { model, _ in
+                model.saveSettings(settings.with(capacity: "6"))
+                try expectEqual(model.settings.capacityHours, 6)
+            }
+        }
+    }
+
+    // MARK: - Keys
+
+    static func runKeys(_ test: TestRunner) {
+        test("Pasting lines into the new-task row adds a task per line, trimmed, in order") {
+            try expectEqual(AppModel.titles(in: "  One \n\n\tTwo\r\nThree  "), ["One", "Two", "Three"])
+            try UITests.withModel { model, _ in
+                let waiting = model.columns().first { $0.title == "Waiting" }!
+                model.startDraft(in: waiting, atTop: true)
+                model.typeDraft("  First")
+                try expectEqual(model.draft?.title, "  First")
+                model.typeDraft("  First\n Second \n\nThird ")
+                try expectEqual(model.draft?.title, "")
+                try expect(model.draft?.atTop == true)
+                let titles = model.columns().first { $0.title == "Waiting" }!.tasks.map(\.title)
+                try expectEqual(Array(titles.prefix(3)), ["First", "Second", "Third"])
+                model.typeDraft("   ")
+                model.commitDraft(keepOpen: false)
+                try expectEqual(model.columns().first { $0.title == "Waiting" }!.tasks.count, titles.count)
+            }
+        }
+
+        test("Titles are one line") {
+            try expectEqual(Store.oneLine("  Fix\nthe \r\n\n roof  "), "Fix the roof")
+            var task = TaskItem(id: 1, title: "x")
+            var changes = TaskChanges()
+            changes.title = "Two\nlines"
+            try Store.applyText(changes, to: &task)
+            try expectEqual(task.title, "Two lines")
+        }
+
+        test("Task IDs in activity and comments link to their task") {
+            let text = TaskLinks.linked("removed dependency: blocked by DD-2 and DD-15, not ADD-3")
+            let links = text.runs.compactMap { run in run.link.map { (String(text[run.range].characters), $0) } }
+            try expectEqual(links.map(\.0), ["DD-2", "DD-15"])
+            try expectEqual(links.compactMap { TaskLinks.task(in: $0.1) }, [2, 15])
+            try expect(TaskLinks.task(in: URL(string: "https://example.com/2")!) == nil)
+            try expect(TaskLinks.linked("no ids").runs.allSatisfy { $0.link == nil })
+            try expect(TextInput.popover(key: nil, main: nil) == nil)
+        }
+
+        test("Escape and the backdrop close Settings and the name prompt; keys don't reach tasks behind them") {
+            try UITests.withModel { model, ids in
+                try expect(!model.handle(.escapeInField), "with nothing open, Escape goes to the input")
+                model.selectedID = ids[0]
+                model.settingsOpen = true
+                try expect(model.modalOpen)
+                try expect(!model.handle(.delete) && model.pendingDeleteID == nil, "Delete does nothing behind Settings")
+                try expect(model.handle(.escapeInField) && !model.settingsOpen)
+                try expectEqual(model.selectedID, ids[0])
+                model.settingsOpen = true
+                model.fieldSheet = FieldSheetRequest(field: nil)
+                try expect(model.handle(.escape) && model.fieldSheet == nil && model.settingsOpen, "the field editor goes back first")
+                try expect(model.handle(.escape) && !model.settingsOpen)
+                model.namePrompt = .newSection
+                model.closeAllModals()
+                try expect(!model.modalOpen && model.namePrompt == nil)
+                model.setSort("due")
+                model.setSort("due")
+                model.clearSort()
+                try expect(model.isManualSort && model.state.ascending)
+            }
+        }
+
+        test("Keys map to actions, and text fields keep everything but Escape") {
+            try expectEqual(AppModel.keyAction(keyCode: 53, command: false, option: false, editing: true), .escapeInField)
+            try expectEqual(AppModel.keyAction(keyCode: 53, command: false, option: false, editing: false), .escape)
+            try expect(AppModel.keyAction(keyCode: 126, command: false, option: false, editing: true) == nil)
+            try expectEqual(AppModel.keyAction(keyCode: 126, command: false, option: false, editing: false), .up)
+            try expectEqual(AppModel.keyAction(keyCode: 125, command: false, option: true, editing: false), .moveDown)
+            try expectEqual(AppModel.keyAction(keyCode: 36, command: true, option: false, editing: false), .complete)
+            try expect(AppModel.keyAction(keyCode: 36, command: false, option: false, editing: false) == nil)
+            try expectEqual(AppModel.keyAction(keyCode: 51, command: false, option: false, editing: false), .delete)
+            try expect(AppModel.keyAction(keyCode: 0, command: false, option: false, editing: false) == nil)
+        }
+
+        test("Key actions select, move, complete, delete and escape") {
+            try UITests.withModel { model, ids in
+                model.setGrouping(.none)
+                try expect(!model.perform(.complete))
+                try expect(model.perform(.down))
+                try expectEqual(model.selectedID, ids[0])
+                try expect(model.perform(.down))
+                try expectEqual(model.selectedID, ids[1])
+                model.perform(.moveUp)
+                try expectEqual(model.columns()[0].tasks.first?.id, ids[1])
+                model.perform(.moveDown)
+                model.perform(.up)
+                model.perform(.complete)
+                try expect(model.task(model.selectedID ?? 0)?.completed == true)
+                model.perform(.delete)
+                try expectEqual(model.pendingDeleteID, model.selectedID)
+                model.startDraft(in: nil)
+                try expect(model.perform(.escape) && model.draft == nil)
+                try expect(model.perform(.escape) && model.selectedID == nil)
+                try expect(!model.perform(.escape))
+                model.mode = .workload
+                try expect(model.perform(.up))
+                model.projectFilter = "No such project"
+                try expect(!model.moveSelection(1))
+            }
+        }
+    }
+}

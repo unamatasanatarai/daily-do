@@ -1,0 +1,541 @@
+import AppKit
+import Combine
+
+enum ViewMode: String, CaseIterable, Identifiable {
+    case list = "List", board = "Board", workload = "Workload"
+
+    var id: String { rawValue }
+}
+
+/// One board column, list section or workload group: the tasks with one option of the grouping.
+struct BoardColumn: Identifiable, Equatable {
+    let id: String
+    let title: String
+    /// The option (or project) this column stands for; nil for "No <field>" and for "All tasks".
+    let value: String?
+    let colorIndex: Int
+    let tasks: [TaskItem]
+
+    var hours: Double {
+        tasks.reduce(0) { $0 + ($1.estimateHours ?? 0) }
+    }
+}
+
+/// How one view is laid out: grouping, sort, filters, list columns and workload options.
+/// Saved per project and view in the store's settings, so each view comes back as it was left.
+struct ViewState: Codable, Equatable {
+    /// "none", "project" or "field:<name>".
+    var grouping = "field:Status"
+    /// "manual", a TaskSort name, or "field:<name>".
+    var sortKey = "manual"
+    var ascending = true
+    /// "hide", "all" or "recent" (completed in the last 7 days).
+    var completed = "hide"
+    var due: [String] = []
+    var blockedOnly = false
+    var fieldFilters: [String: [String]] = [:]
+    var hiddenColumns: [String] = []
+    var widths: [String: Double] = [:]
+    var columnOrder: [String] = []
+    var collapsed: [String] = []
+    /// "project", "none" or "field:<name>".
+    var colorBy = "project"
+    var countCompleted = true
+    var zoom = WorkloadZoom.daysLarge.rawValue
+}
+
+/// A task being typed into a section before it exists.
+struct NewTaskDraft: Equatable {
+    let columnID: String
+    var title = ""
+    /// True when it goes first in its section (the toolbar's Add task), else last.
+    var atTop = false
+}
+
+/// What the window shows and every action it can take. Views stay thin; the decisions live here, tested.
+final class AppModel: ObservableObject {
+    let store: Store
+    let today: String
+    @Published private(set) var tasks: [TaskItem] = []
+    @Published private(set) var fields: [CustomField] = []
+    @Published private(set) var projects: [ProjectSummary] = []
+    @Published private(set) var settings = WorkSettings()
+    @Published var mode = ViewMode.list {
+        didSet { loadState() }
+    }
+    /// The header's project; nil shows every task.
+    @Published var projectFilter: String? {
+        didSet { loadState() }
+    }
+    @Published var state = ViewState() {
+        didSet { saveState() }
+    }
+    /// The open task. Kept in its own object: a click then redraws only the panel and the rows, cards or bars
+    /// whose "selected" changed, not every view that watches the model (a click used to lay out the whole list).
+    let selection = Selection()
+    var selectedID: Int64? {
+        get { selection.id }
+        set { selection.id = newValue }
+    }
+    @Published var draft: NewTaskDraft?
+    @Published var editingTitleID: Int64?
+    /// A task waiting for the user to confirm its deletion.
+    @Published var pendingDeleteID: Int64?
+    /// The field being created or edited in the field sheet.
+    @Published var fieldSheet: FieldSheetRequest?
+    /// The settings sheet: projects, fields and capacity.
+    @Published var settingsOpen = false
+    /// A name being asked for: a new project or section, or a new name for one.
+    @Published var namePrompt: NamePrompt?
+    /// The first day the workload shows, and how far past its left edge the timeline is scrolled, in points
+    /// (always less than one day). Scrolling moves these, so the timeline never ends in either direction.
+    @Published var workloadStart: String
+    /// Points scrolled past `workloadStart`. Kept apart from the model's own changes: a scroll moves only the
+    /// timeline's picture, not every view that watches the model.
+    let workloadScroll = WorkloadScroll()
+    var workloadOffset: Double {
+        workloadScroll.offset
+    }
+    /// Days that fit the timeline's width, plus one for the part-day at the edges.
+    @Published var workloadVisibleDays = 28
+    /// The bar being dragged: it keeps its place even when scrolled out of view, and `dragScroll` counts the
+    /// points the timeline has moved under it.
+    var draggingBar: Int64?
+    /// While a bar is dragged: the day column its left end is over, highlighted down the timeline.
+    @Published var dropColumn: Int?
+    /// The workload's groups and days for the inputs they were made from (see `workloadData`).
+    var listColumnsCache: (fields: [CustomField], state: ViewState, columns: [ListColumn])?
+    var workloadCache: (key: WorkloadKey, dates: [String], groups: [WorkloadGroup], days: [WorkloadDay])?
+    var dragScroll = 0.0
+    /// The timeline's left and right edge in the workload's coordinates, for scrolling at the edges while dragging.
+    var timelineEdges: ClosedRange<Double> = 0...0
+    var edgeTimer: Timer?
+    var edgeSpeed = 0.0
+    @Published var errorMessage: String?
+    /// A task just created from the UI; its title is focused.
+    var newTaskID: Int64?
+    var dragging: DragItem?
+    private var lastVersion: Int64 = -1
+    private var timer: Timer?
+    private var loadingState = false
+
+    init(store: Store, today: String = Day.today()) {
+        defer {
+            workloadScroll.scrolled = { [weak self] in self?.workloadScrolled(to: $0) }
+            workloadScroll.settled = { [weak self] in self?.workloadSettled() }
+        }
+        self.store = store
+        self.today = today
+        workloadStart = Self.workloadAnchor(today)
+        reload()
+        loadState()
+    }
+
+    // MARK: - Loading and watching
+
+    func reload() {
+        attempt {
+            tasks = try store.allTasks()
+            fields = try store.fields()
+            projects = try store.projects()
+            settings = try store.settings()
+            lastVersion = try store.db.dataVersion()
+        }
+    }
+
+    func attempt(_ body: () throws -> Void) {
+        do {
+            try body()
+        } catch {
+            errorMessage = "\(error)"
+        }
+    }
+
+    /// Runs a change, then reloads so every view shows the result.
+    func change(_ body: () throws -> Void) {
+        attempt(body)
+        reload()
+    }
+
+    /// Polls for commits by other processes (the AI over MCP, the CLI) and reloads when there are any.
+    func startWatching(every interval: TimeInterval = 1) {
+        timer?.invalidate()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            self?.checkForChanges()
+        }
+        // Common modes: the check goes on while a menu is open or the user scrolls or drags.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stopWatching() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    var isWatching: Bool {
+        timer != nil
+    }
+
+    func checkForChanges() {
+        attempt {
+            if try store.db.dataVersion() != lastVersion {
+                reload()
+            }
+        }
+    }
+
+    // MARK: - Saved view layouts
+
+    var stateKey: String {
+        "view:\(projectFilter ?? "*")|\(mode.rawValue)"
+    }
+
+    func loadState() {
+        loadingState = true
+        defer { loadingState = false }
+        let saved = (try? store.setting(stateKey)).flatMap { $0 }.flatMap { try? JSONDecoder().decode(ViewState.self, from: Data($0.utf8)) }
+        state = saved ?? ViewState()
+    }
+
+    func saveState() {
+        guard !loadingState, let data = try? JSONEncoder().encode(state) else { return }
+        attempt { try store.setSetting(stateKey, String(decoding: data, as: UTF8.self)) }
+        lastVersion = (try? store.db.dataVersion()) ?? lastVersion
+    }
+
+    // MARK: - Lookups
+
+    func task(_ id: Int64) -> TaskItem? {
+        tasks.first { $0.id == id }
+    }
+
+    var selectedTask: TaskItem? {
+        selectedID.flatMap(task)
+    }
+
+    func field(_ name: String) -> CustomField? {
+        fields.first { $0.name == name }
+    }
+
+    var selectFields: [CustomField] {
+        fields.filter { $0.type == .select }
+    }
+
+    func project(_ name: String?) -> ProjectSummary? {
+        projects.first { $0.name == name }
+    }
+
+    func projectColor(_ name: String?) -> Int {
+        Theme.project(project(name)?.color ?? 0)
+    }
+
+    func activity(for id: Int64) -> [ActivityEntry] {
+        (try? store.activity(for: id)) ?? []
+    }
+
+    // MARK: - Editing tasks
+
+    func update(_ id: Int64, _ changes: TaskChanges) {
+        change { _ = try store.updateTask(id, changes) }
+    }
+
+    func setCompleted(_ id: Int64, _ completed: Bool) {
+        var changes = TaskChanges()
+        changes.completed = completed
+        update(id, changes)
+    }
+
+    func toggleCompleted(_ id: Int64) {
+        setCompleted(id, task(id)?.completed != true)
+    }
+
+    func rename(_ id: Int64, _ title: String) {
+        guard let text = nonEmpty(title), text != task(id)?.title else { return }
+        var changes = TaskChanges()
+        changes.title = text
+        update(id, changes)
+    }
+
+    func setDescription(_ id: Int64, _ text: String) {
+        guard text != task(id)?.description else { return }
+        var changes = TaskChanges()
+        changes.description = text
+        update(id, changes)
+    }
+
+    func setField(_ id: Int64, _ name: String, _ value: String?) {
+        var changes = TaskChanges()
+        changes.fields = [name: value]
+        update(id, changes)
+    }
+
+    func setPriority(_ id: Int64, _ priority: Priority) {
+        var changes = TaskChanges()
+        changes.priority = priority
+        update(id, changes)
+    }
+
+    func setProject(_ id: Int64, _ project: String?) {
+        var changes = TaskChanges()
+        changes.project = .some(project)
+        update(id, changes)
+    }
+
+    /// Hours typed into an estimate cell; empty clears, anything else that is not a number is ignored.
+    /// Hours, typed with or without the unit: "6", "6h", "1,5 h".
+    func setEstimate(_ id: Int64, _ text: String) {
+        guard let hours = Self.parseNumber(text.replacingOccurrences(of: "h", with: "")) else { return }
+        var changes = TaskChanges()
+        changes.estimateHours = .some(hours)
+        update(id, changes)
+    }
+
+    /// Empty means no value; text that is not a number means leave it alone. A comma works as decimal point.
+    static func parseNumber(_ text: String) -> Double?? {
+        guard let text = nonEmpty(text) else { return .some(nil) }
+        return Double(text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)).map { Optional($0) }
+    }
+
+    func delete(_ id: Int64) {
+        change {
+            try store.deleteTask(id)
+            selectedID = selectedID == id ? nil : selectedID
+        }
+    }
+
+    func confirmDelete() {
+        pendingDeleteID.map(delete)
+        pendingDeleteID = nil
+    }
+
+    func confirmDeletePresented(_ shown: Bool) {
+        pendingDeleteID = shown ? pendingDeleteID : nil
+    }
+
+    /// The copy opens in the detail panel. Store.duplicateTask is also the MCP tool duplicate_task.
+    func duplicate(_ id: Int64) {
+        change { selectedID = try store.duplicateTask(id).id }
+    }
+
+    /// A copy titled "Followup on: …", blocked by the original (MCP: follow_up_task).
+    func followUp(_ id: Int64) {
+        change { selectedID = try store.followUpTask(id).id }
+    }
+
+    func copyID(_ id: Int64, to pasteboard: NSPasteboard = .general) {
+        pasteboard.clearContents()
+        pasteboard.setString(TaskID.format(id), forType: .string)
+    }
+
+    // MARK: - Relations and comments
+
+    func link(blocker: Int64, blocked: Int64) {
+        change { try store.link(blocker: blocker, blocks: blocked) }
+    }
+
+    func unlink(blocker: Int64, blocked: Int64) {
+        change { try store.unlink(blocker: blocker, blocks: blocked) }
+    }
+
+    /// Tasks that can become a dependency of `task` in that direction: not itself, not already linked,
+    /// and not one that would close a loop. Matching the query the same way search does.
+    func dependencyCandidates(for task: TaskItem, blockedBy: Bool, query: String, replacing old: Dependency? = nil) -> [TaskItem] {
+        let edges = Self.edges(tasks, without: old.map { Self.pair(task.id, $0.other, blockedBy: $0.blockedBy) })
+        let linked = Set(task.blocks + task.blockedBy + [task.id])
+        let found = tasks.filter { other in
+            !linked.contains(other.id) && Store.matchesText(other, query)
+                && !Store.reaches(from: blockedBy ? task.id : other.id, to: blockedBy ? other.id : task.id, edges: edges)
+        }
+        return Self.exactFirst(found, query: query)
+    }
+
+    /// The task whose ID the query names goes to the top, so Return picks it.
+    static func exactFirst(_ tasks: [TaskItem], query: String) -> [TaskItem] {
+        guard let id = TaskID.parse(query), let index = tasks.firstIndex(where: { $0.id == id }) else { return tasks }
+        var ordered = tasks
+        ordered.insert(ordered.remove(at: index), at: 0)
+        return ordered
+    }
+
+    /// Every blocker → blocked pair, leaving out the one being replaced.
+    static func edges(_ tasks: [TaskItem], without skip: (blocker: Int64, blocked: Int64)?) -> [(Int64, Int64)] {
+        tasks.flatMap { blocker in blocker.blocks.map { (blocker.id, $0) } }.filter { $0.0 != skip?.blocker || $0.1 != skip?.blocked }
+    }
+
+    func addDependency(_ task: Int64, _ other: Int64, blockedBy: Bool) {
+        let pair = Self.pair(task, other, blockedBy: blockedBy)
+        link(blocker: pair.blocker, blocked: pair.blocked)
+    }
+
+    /// Who blocks whom: "task is blocked by other", or "task is blocking other".
+    static func pair(_ task: Int64, _ other: Int64, blockedBy: Bool) -> (blocker: Int64, blocked: Int64) {
+        blockedBy ? (other, task) : (task, other)
+    }
+
+    /// Changes an existing dependency in one step: its direction, its other task, or both. A change that would
+    /// make a loop is refused and the old dependency stays.
+    /// Changes an existing dependency in one step: its direction, its other task, or both; nil removes it.
+    /// A change that would make a loop is refused and the old dependency stays.
+    func changeDependency(_ task: Int64, from old: Dependency, to new: Dependency?) {
+        guard old != new else { return }
+        let before = Self.pair(task, old.other, blockedBy: old.blockedBy)
+        let after = new.map { Self.pair(task, $0.other, blockedBy: $0.blockedBy) }
+        change { try store.replaceLink(before, with: after) }
+    }
+
+    /// The task's dependencies: what blocks it, then what it blocks.
+    static func dependencies(of task: TaskItem) -> [Dependency] {
+        task.blockedBy.map { Dependency(other: $0, blockedBy: true) } + task.blocks.map { Dependency(other: $0, blockedBy: false) }
+    }
+
+    func addComment(_ id: Int64, _ body: String) {
+        change { try store.addComment(to: id, body: body, author: "me") }
+    }
+
+    func editComment(_ commentID: Int64, _ body: String) {
+        change { _ = try store.editComment(commentID, body: body) }
+    }
+
+    func deleteComment(_ commentID: Int64) {
+        change { try store.deleteComment(commentID) }
+    }
+
+    // MARK: - Projects
+
+    func createProject(_ name: String) {
+        change {
+            let project = try store.createProject(name)
+            projectFilter = project.name
+        }
+    }
+
+    func renameProject(_ name: String, to newName: String) {
+        change {
+            try store.renameProject(name, to: newName)
+            projectFilter = projectFilter == name ? newName.trimmingCharacters(in: .whitespaces) : projectFilter
+        }
+    }
+
+    func setProjectColor(_ name: String, _ color: Int) {
+        change { try store.setProjectColor(name, color) }
+    }
+
+    func deleteProject(_ name: String) {
+        change {
+            try store.deleteProject(name)
+            projectFilter = projectFilter == name ? nil : projectFilter
+        }
+    }
+
+    // MARK: - Fields
+
+    /// Creates a field, or replaces an existing one's name, options and option colours.
+    func saveField(original: String?, name: String, type: FieldType, options: [String], colors: [Int]) {
+        change {
+            if let original = original {
+                _ = try store.updateField(original, newName: name, options: options, colors: colors)
+            } else {
+                _ = try store.createField(name: name, type: type, options: options, colors: colors)
+            }
+        }
+    }
+
+    func deleteField(_ name: String) {
+        change { try store.deleteField(name) }
+    }
+
+    func saveSettings(_ settings: WorkSettings) {
+        change { try store.saveSettings(settings) }
+    }
+
+    // MARK: - Dates
+
+    /// Sets a task's dates as picked; a range whose ends meet becomes a single due date.
+    func setDates(_ id: Int64, start: String?, due: String?) {
+        var changes = TaskChanges()
+        changes.startDate = .some(start == due ? nil : start)
+        changes.dueDate = .some(due ?? start)
+        update(id, changes)
+    }
+
+    func clearDates(_ id: Int64) {
+        setDates(id, start: nil, due: nil)
+    }
+
+    /// The result of clicking `day` in the date picker: it goes into the active field and the other end stays,
+    /// unless the two would cross; then the other end moves to the same day (a single date).
+    static func pick(_ day: String, start: String?, due: String?, editingStart: Bool) -> (start: String?, due: String?) {
+        if editingStart {
+            return (day, due.map { max($0, day) } ?? day)
+        }
+        return (start.map { min($0, day) }, day)
+    }
+}
+
+/// One dependency as the task's panel shows it: the other task, and whether it blocks this one.
+struct Dependency: Equatable {
+    let other: Int64
+    let blockedBy: Bool
+}
+
+/// Opens the field sheet for a new field (nil) or an existing one.
+struct FieldSheetRequest: Identifiable, Equatable {
+    let id = UUID()
+    let field: CustomField?
+}
+
+/// A one-line question for a name.
+enum NamePrompt: Identifiable, Equatable {
+    case newProject, renameProject(String), newSection, renameSection(BoardColumn)
+
+    var id: String {
+        title + initial
+    }
+
+    var title: String {
+        switch self {
+        case .newProject: return "New project"
+        case .renameProject: return "Rename project"
+        case .newSection: return "New section"
+        case .renameSection: return "Rename section"
+        }
+    }
+
+    var initial: String {
+        switch self {
+        case .renameProject(let name): return name
+        case .renameSection(let column): return column.title
+        default: return ""
+        }
+    }
+}
+
+extension AppModel {
+    func submit(_ prompt: NamePrompt, _ text: String) {
+        namePrompt = nil
+        switch prompt {
+        case .newProject: createProject(text)
+        case .renameProject(let name): renameProject(name, to: text)
+        case .newSection: addSection(text)
+        case .renameSection(let column): renameSection(column, to: text)
+        }
+    }
+}
+
+/// What is being dragged: a task (from a workload day when `day` is set), a section header or a list column.
+enum DragItem: Equatable {
+    case task(Int64, day: String?)
+    case section(String)
+    case column(String)
+}
+
+/// The task open in the detail panel (see `AppModel.selection`).
+final class Selection: ObservableObject {
+    @Published var id: Int64?
+
+    /// Whether `task` is the open one, sent only when that changes: each row listens to its own answer.
+    func isSelected(_ task: Int64) -> AnyPublisher<Bool, Never> {
+        $id.map { $0 == task }.removeDuplicates().eraseToAnyPublisher()
+    }
+}
