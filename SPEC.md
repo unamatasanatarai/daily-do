@@ -143,7 +143,7 @@ The app is one window with a single top row, the chosen view below it, and the t
 | Closing | Hides the window; the app keeps running in the menu bar |
 | Detail panel width | 45 % of the window, at least 380 pt, leaving the view at least 520 pt |
 | Narrow window (< 960 pt) | The panel slides over the view, at most 440 pt wide, with a soft shadow |
-| Compact toolbar (< 1180 pt) | Toolbar buttons show icons only |
+| Compact toolbar | Toolbar buttons show icons only whenever the top row with their words would be wider than the window (measured live, so it follows the view, the pills in effect and the project name). The top row is pinned to the window width, so it can never push the page sideways |
 | Errors | A rose banner under the top row with a warning icon, the message (2 lines) and Dismiss |
 | No database | A start-up error page instead of the views |
 
@@ -155,7 +155,7 @@ Left to right, 16 pt side padding and 8 pt vertical padding:
 2. A 1 × 20 pt divider.
 3. **Add task** split button: the main part adds a task at the top of the first section (⌘N); the ˅ offers “Add section…” when sections are editable (section 4.6).
 4. **Workload only:** ‹ Today › navigation and the zoom menu.
-5. **Search:** a 220 pt text input with a magnifier and the placeholder “Search” (section 4.8).
+5. **Search:** a text input up to 220 pt wide (narrower when the row is short of room, down to the magnifier alone) with a magnifier and the placeholder “Search” (section 4.8).
 6. **Filter, Sort, Group, Options** (Options only on Board and Workload; the List’s “+” column header does that job).
 7. A divider, then the **project switcher**: a 10 pt colour square (grey for all), the project name or “All projects” and ˅. Its menu lists “All projects”, then every project as “Name · open count”, with a ✓ on the current one.
 8. The **settings cog** (⌘,).

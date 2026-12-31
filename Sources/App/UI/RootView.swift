@@ -4,6 +4,8 @@ import SwiftUI
 /// the detail panel, and any error. On a narrow window the panel slides over the view instead of squeezing it.
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    /// The top row's width with every button's words, measured by `FullToolbarMeasure`.
+    @State private var fullToolbarWidth: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,7 +14,12 @@ struct RootView: View {
                 let over = Self.detailOverlays(width)
                 let panel = Self.detailWidth(width)
                 VStack(spacing: 0) {
-                    ProjectHeader().environment(\.compactToolbar, Self.compactToolbar(width))
+                    ProjectHeader()
+                        .environment(\.compactToolbar, Self.compactToolbar(width, needs: fullToolbarWidth))
+                        // Pinned to the window: a row that is still too wide is cut at its right end instead of
+                        // widening the whole page (which centred it and cut the views' left edges off).
+                        .frame(width: width, alignment: .leading)
+                        .background(FullToolbarMeasure(width: $fullToolbarWidth))
                     Hairline()
                     ZStack(alignment: .topTrailing) {
                         HStack(spacing: 0) {
@@ -52,10 +59,37 @@ struct RootView: View {
         detailOverlays(width) ? min(width, 440) : min(max(width * 0.45, 380), width - 520)
     }
 
-    /// Toolbar buttons drop their words below this window width and keep their icons: the top row also holds the
-    /// view tabs, the project switcher and the cog (and, on the workload, the date navigation).
-    static func compactToolbar(_ width: CGFloat) -> Bool {
-        width < 1180
+    /// Toolbar buttons drop their words, keeping their icons, when the top row with words (`needs`, measured) is
+    /// wider than the window. Before the first measurement, below 1180 points.
+    static func compactToolbar(_ width: CGFloat, needs: CGFloat) -> Bool {
+        needs > 0 ? needs > width : width < 1180
+    }
+}
+
+/// Measures the top row as it would be with every button's words: an invisible copy at its natural width, which
+/// can be neither clicked nor focused. It follows the view, the pills in effect and the project's name.
+struct FullToolbarMeasure: View {
+    @Binding var width: CGFloat
+
+    var body: some View {
+        ProjectHeader()
+            .environment(\.compactToolbar, false)
+            .fixedSize()
+            .hidden()
+            .disabled(true)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .background(GeometryReader { proxy in Color.clear.preference(key: FullToolbarWidthKey.self, value: proxy.size.width) })
+            .onPreferenceChange(FullToolbarWidthKey.self) { width = $0 }
+            .frame(width: 0, alignment: .leading)
+    }
+}
+
+struct FullToolbarWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
@@ -163,7 +197,10 @@ struct SearchField: View {
                         .help("Clear search")
                 }
             }
-            .frame(width: 220)
+            // Up to 220 points, less when the top row is short of room (down to the magnifier alone), so the
+            // row never grows wider than the window; it gets the spare room before the spacer does.
+            .frame(minWidth: 34, idealWidth: 220, maxWidth: 220)
+            .layoutPriority(1)
             .help("Search task titles (/)")
     }
 
