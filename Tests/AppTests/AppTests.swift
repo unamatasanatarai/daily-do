@@ -26,6 +26,28 @@ public enum AppTests {
             assert(controller.currentMenu.items.contains { $0.title.contains("Quit") }, "Menu should contain quit item")
         }
 
+        testRunner("The status bar icon is a black template mark; a left click opens the window, a right click the menu") {
+            let icon = StatusBarController.renderBadgeIcon(isDark: false)
+            assert(icon.isTemplate && icon.size == NSSize(width: 18, height: 18), "Template icon, 18 pt")
+            let bitmap = NSBitmapImageRep(data: icon.tiffRepresentation ?? Data())
+            assert(bitmap?.colorAt(x: 9, y: 9)?.alphaComponent ?? 0 > 0.5, "The mark fills the middle")
+            assert(bitmap?.colorAt(x: 0, y: 0)?.alphaComponent ?? 1 < 0.1, "Corners stay clear")
+            func event(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                                   context: nil, eventNumber: 0, clickCount: 1, pressure: 0)
+            }
+            assert(StatusBarController.showsMenu(event(.rightMouseUp)), "Right click shows the menu")
+            assert(StatusBarController.showsMenu(event(.leftMouseUp, .control)), "Control-click shows the menu")
+            assert(!StatusBarController.showsMenu(event(.leftMouseUp)) && !StatusBarController.showsMenu(nil), "Left click does not")
+            let controller = StatusBarController()
+            var opened = false
+            controller.onOpenWindow = { opened = true }
+            controller.clicked()
+            assert(opened, "A left click opens the window")
+            assert(controller.currentStatusItem?.menu == nil, "No menu stays attached")
+            controller.cleanup()
+        }
+
         testRunner("AppConfig.firstNonEmpty skips nil and empty values") {
             assert(AppConfig.firstNonEmpty([nil, "", "a", "b"]) == "a")
             assert(AppConfig.firstNonEmpty([nil, ""]) == nil)

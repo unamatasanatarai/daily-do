@@ -208,7 +208,10 @@ Opened by the cog or ⌘,. Drawn inside the window (520 × 520 pt) over a dimmed
 
 ### 3.6 Menu bar item
 
-A status item with the app’s icon (18 × 18 pt, from `AppIcon.png`) and the tooltip “Daily Do! — Running”. Its menu: “Daily Do! v‹version›”, Open Window, Quit Daily Do!. This code is frozen: it is not to be changed.
+A status item with the tooltip “Daily Do! — Running”. Its icon is the mark in black and white: the two “D” shapes of `daydo-znak.svg`, solid, 16 pt high in an 18 × 18 pt template image, with a 1.4 pt cut around the front “D” where they overlap. As a template, macOS draws it black on a light menu bar and white on a dark one.
+
+- **Left click:** opens the window.
+- **Right click or Control-click:** the menu: “Daily Do! v‹version›”, Open Window, Quit Daily Do!.
 
 ## 4. List view
 
