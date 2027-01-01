@@ -631,6 +631,7 @@ enum DragItem: Equatable {
     case task(Int64, day: String?)
     case section(String)
     case column(String)
+    case view(String)
 }
 
 /// The task open in the detail panel (see `AppModel.selection`).

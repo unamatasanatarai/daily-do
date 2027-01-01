@@ -200,7 +200,7 @@ struct ViewTabs: View {
         HStack(spacing: 4) {
             ForEach(shown.map { model.views[$0] }) { ViewTab(view: $0) }
             if !hidden.isEmpty {
-                DropMenu(items: { hidden.map { view in .action(view.name) { model.viewID = view.id } } }) {
+                DropMenu(items: { hidden.map { view in .icon(view.name, symbol: view.kind.icon) { model.viewID = view.id } } }) {
                     Image(systemName: "ellipsis")
                 }
                 .buttonStyle(IconButtonStyle())
@@ -248,7 +248,7 @@ struct ViewTabs: View {
     }
 
     func newViewItems() -> [MenuItem] {
-        ViewMode.allCases.map { kind in .action("New \(kind.rawValue)…") { model.namePrompt = .newView(kind) } }
+        ViewMode.allCases.map { kind in .icon("New \(kind.rawValue)…", symbol: kind.icon) { model.namePrompt = .newView(kind) } }
     }
 }
 
@@ -285,6 +285,8 @@ struct ViewTab: View {
         Button { model.viewID = view.id } label: { ViewTabLabel(view: view, edited: model.isEdited(view)) }
         .buttonStyle(ToolbarButtonStyle(active: model.viewID == view.id))
         .help("\(view.name) · \(view.kind.rawValue)" + (model.isEdited(view) ? " · unsaved changes" : ""))
+        .onDrag { model.beginDrag(.view(view.id)) }
+        .onDrop(of: [.plainText], isTargeted: nil) { _ in model.dropView(on: view.id) }
         .contextMenu {
             Button("Rename…") { model.namePrompt = .renameView(view) }
             Button("Move left") { model.moveView(view.id, by: -1) }

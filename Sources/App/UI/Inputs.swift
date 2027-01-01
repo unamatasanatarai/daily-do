@@ -262,6 +262,8 @@ struct ColorSwatches: View {
 /// One entry of a drop-down menu.
 enum MenuItem {
     case action(String, checked: Bool = false, run: () -> Void)
+    /// An entry with an SF Symbol before its title, such as a view's kind.
+    case icon(String, symbol: String, run: () -> Void)
     case header(String)
     case submenu(String, [MenuItem])
     case divider
@@ -291,13 +293,9 @@ enum MenuItem {
     func nsItem() -> NSMenuItem {
         switch self {
         case let .action(title, checked, run):
-            let item = NSMenuItem(title: title, action: #selector(MenuTarget.fire), keyEquivalent: "")
-            let target = MenuTarget(run)
-            item.target = target
-            item.representedObject = target
-            item.state = checked ? .on : .off
-            item.image = MenuItem.swatch(title)
-            return item
+            return MenuItem.actionItem(title, checked: checked, image: MenuItem.swatch(title), run)
+        case let .icon(title, symbol, run):
+            return MenuItem.actionItem(title, checked: false, image: MenuItem.symbol(symbol), run)
         case let .header(title):
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             item.isEnabled = false
@@ -320,6 +318,23 @@ enum MenuItem {
                 return true
             }
         }
+    }
+
+    static func actionItem(_ title: String, checked: Bool, image: NSImage?, _ run: @escaping () -> Void) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(MenuTarget.fire), keyEquivalent: "")
+        let target = MenuTarget(run)
+        item.target = target
+        item.representedObject = target
+        item.state = checked ? .on : .off
+        item.image = image
+        return item
+    }
+
+    /// A menu entry's icon: the symbol in the soft ink the tabs use.
+    static func symbol(_ name: String) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(Theme.inkSoft)]))
+        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
     }
 
     static func swatchSlot(_ title: String) -> Int? {

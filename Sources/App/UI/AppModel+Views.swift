@@ -121,6 +121,16 @@ extension AppModel {
         saveViews()
     }
 
+    /// Drops a dragged tab on another: it takes that tab's place, which moves one step towards where the
+    /// dragged one was (dropped on a tab to its right it goes after it, to its left before it).
+    func dropView(on target: String) -> Bool {
+        guard case .view(let id)? = takeDragged(), let from = views.firstIndex(where: { $0.id == id }),
+              let to = views.firstIndex(where: { $0.id == target }) else { return false }
+        views.insert(views.remove(at: from), at: to)
+        saveViews()
+        return true
+    }
+
     /// Removes a view and every layout saved for it; never the last of its kind. When it is on screen, the
     /// first view of the same kind takes its place.
     func removeView(_ id: String) {

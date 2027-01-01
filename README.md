@@ -57,8 +57,8 @@ as a tinted pill with its own ×.
 *Filter* (completed: hide / last 7 days / all; due dates; blocked only; field values), *Sort* (manual, start, due,
 created, modified, completed, name, project or any field; click again to reverse) and *Groups*
 belong to the view, per project. A changed view gets a dot on its tab and a *Save* button; its ˅ has *Save as new
-view…*. Add as many Lists, Boards and Workloads as you like with "+" after the tabs; right-click a tab to rename it, move it left or right,
-or remove it (the last one of each kind stays). *Search* (press /) sits left of Filter: as you type, every view narrows to the tasks whose title contains it (case and accents ignored), and sections without a match step aside; Return keeps it, Esc or × clears it. Changes made by your AI assistant appear within a second.
+view…*. Add as many Lists, Boards and Workloads as you like with "+" after the tabs; drag a tab to reorder; right-click a tab to rename it,
+move it left or right, or remove it (the last one of each kind stays). *Search* (press /) sits left of Filter: as you type, every view narrows to the tasks whose title contains it (case and accents ignored), and sections without a match step aside; Return keeps it, Esc or × clears it. Changes made by your AI assistant appear within a second.
 
 Single keys work while you are not typing, and each one can be changed (or removed) in **Settings › Shortcuts**.
 Keys that open an editor act on the selected task, in its panel. Custom fields have no shortcuts.
