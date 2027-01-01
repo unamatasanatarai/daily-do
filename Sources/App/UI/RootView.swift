@@ -163,7 +163,7 @@ struct Toolbar: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            AddTaskSplitButton()
+            AddTaskButton()
             if model.mode == .workload {
                 WorkloadNavigation().padding(.leading, 6)
             }
@@ -214,7 +214,7 @@ struct SearchField: View {
     }
 }
 
-struct AddTaskSplitButton: View {
+struct AddTaskButton: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
@@ -224,13 +224,6 @@ struct AddTaskSplitButton: View {
             }
             .buttonStyle(ClickableButtonStyle())
             .help("Add task (⌘N)")
-            if model.sectionsEditable {
-                Rectangle().fill(Theme.border).frame(width: 1, height: 18)
-                DropMenu(items: { [.action("Add section…") { model.namePrompt = .newSection }] }) {
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                }
-                .buttonStyle(IconButtonStyle())
-            }
         }
         .font(.system(size: 12.5, weight: .medium))
         .foregroundColor(Theme.ink)

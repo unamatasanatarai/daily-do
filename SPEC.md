@@ -153,7 +153,7 @@ Left to right, 16 pt side padding and 8 pt vertical padding:
 
 1. **View tabs:** List, Board, Workload as a segmented choice. The active tab has a soft accent background. ⌘1–⌘3 switch.
 2. A 1 × 20 pt divider.
-3. **Add task** split button: the main part adds a task at the top of the first section (⌘N); the ˅ offers “Add section…” when sections are editable (section 4.6).
+3. **Add task** button: adds a task at the top of the first section (⌘N). Sections are added with “+ Add section” at the end of the list or board (section 4.6).
 4. **Workload only:** ‹ Today › navigation and the zoom menu.
 5. **Search:** a text input up to 220 pt wide (narrower when the row is short of room, down to the magnifier alone) with a magnifier and the placeholder “Search” (section 4.8).
 6. **Filter, Sort, Group, Options** (Options only on Board and Workload; the List’s “+” column header does that job).
