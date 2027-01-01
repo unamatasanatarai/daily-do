@@ -43,7 +43,10 @@ enum ToolJSON {
             "name": field.name,
             "type": field.type.rawValue,
             "options": field.type == .select ? field.options.map { ["name": $0, "color": field.color(of: $0)] } : nil,
-            "default": field.defaultValue
+            "default": field.defaultValue,
+            "prefix": nonEmpty(field.prefix),
+            "suffix": nonEmpty(field.suffix),
+            "projects": field.projects
         ]
         return json.compactMapValues { $0 }
     }

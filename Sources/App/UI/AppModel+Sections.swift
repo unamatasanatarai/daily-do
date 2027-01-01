@@ -300,7 +300,7 @@ extension AppModel {
 
     /// Dates read as "5 Jan 2027"; everything else as typed.
     static func sectionTitle(_ value: String, _ field: CustomField) -> String {
-        field.type == .date ? Format.shortDate(value) : value
+        field.type == .date ? Format.shortDate(value) : field.shown(value)
     }
 
     /// Urgent to low, each in its priority colour, then "No priority".
@@ -358,7 +358,8 @@ extension AppModel {
     /// Slot 7 is the neutral grey chip, for values without a colour of their own.
     func chip(_ column: String, _ task: TaskItem) -> (text: String, color: Int)? {
         if let field = customField(column) {
-            return field.name == groupField?.name ? nil : task.fields[field.name].map { fieldChip($0, field) }
+            guard field.name != groupField?.name, field.applies(to: task.project) else { return nil }
+            return task.fields[field.name].map { fieldChip($0, field) }
         }
         return builtInChip(column, task)
     }
@@ -502,15 +503,20 @@ extension AppModel {
     /// Due date, estimate, priority, project, then every custom field; in the saved order, minus hidden ones.
     /// Every row asks for this, so it is worked out once per change of fields or view state.
     var allListColumns: [ListColumn] {
-        if let cache = listColumnsCache, cache.fields == fields, cache.state == state {
+        if let cache = listColumnsCache, cache.fields == fields, cache.state == state, cache.project == projectFilter {
             return cache.columns
         }
         let builtIn = Self.builtInColumns
-        let custom = fields.map { ("field:" + $0.name, $0.name, 140.0) }
+        let custom = projectFields.map { ("field:" + $0.name, $0.name, 140.0) }
         let all = (builtIn + custom).map { ListColumn(id: $0.0, title: $0.1, width: state.widths[$0.0] ?? $0.2) }
         let columns = all.sorted { order($0.id) < order($1.id) }
-        listColumnsCache = (fields, state, columns)
+        listColumnsCache = (fields, state, projectFilter, columns)
         return columns
+    }
+
+    /// The fields the shown project uses; every field when all projects show.
+    var projectFields: [CustomField] {
+        projectFilter.map { project in fields.filter { $0.applies(to: project) } } ?? fields
     }
 
     func order(_ id: String) -> Int {
@@ -518,7 +524,7 @@ extension AppModel {
     }
 
     private var allIDs: [String] {
-        Self.builtInColumns.map(\.0) + fields.map { "field:" + $0.name }
+        Self.builtInColumns.map(\.0) + projectFields.map { "field:" + $0.name }
     }
 
     /// The columns every list can show, with their starting widths; the last five are read-only.

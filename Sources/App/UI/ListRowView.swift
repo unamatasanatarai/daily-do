@@ -17,9 +17,10 @@ enum CellKind: Equatable {
     case stamp(String)
     case refs([Int64])
 
+    /// A field the task's project does not use is an empty cell that only selects the row.
     static func of(_ column: String, _ task: TaskItem, field: CustomField?) -> CellKind {
         if let field = field {
-            return .edit(forField(field))
+            return field.applies(to: task.project) ? .edit(forField(field)) : .stamp("")
         }
         if let ids = ReadOnlyCell.refs(task, column) {
             return .refs(ids)
@@ -443,8 +444,15 @@ final class TaskRowView: TaskView {
         case .date(let name): drawDate(task.fields[name].map { Format.dueLabel($0, today: model?.today ?? "") }, color: RowColors.ink, in: rect)
         case .select(let name): drawSelect(name, in: rect)
         case .priority: drawPriority(in: rect)
-        default: Drawing.text(Self.typedValue(kind, task), font: Self.font(kind), color: RowColors.ink, in: rect)
+        default: Drawing.text(shownValue(kind), font: Self.font(kind), color: RowColors.ink, in: rect)
         }
+    }
+
+    /// The typed value as shown: a number field's value with its prefix and suffix.
+    func shownValue(_ kind: RowEdit.Kind) -> String {
+        let raw = Self.typedValue(kind, task)
+        guard !raw.isEmpty, let name = RowEdit.fieldName(typedText: kind), let field = model?.field(name) else { return raw }
+        return field.shown(raw)
     }
 
     func drawPriority(in rect: CGRect) {

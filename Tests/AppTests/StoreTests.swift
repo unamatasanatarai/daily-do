@@ -337,6 +337,60 @@ enum StoreTests {
             }
         }
 
+        test("Number fields keep a prefix and suffix; other types drop them") {
+            try withStore { store in
+                let price = try store.createField(name: "Price", type: .number, prefix: "£", suffix: "")
+                try expectEqual(price.prefix, "£")
+                try expectEqual(price.shown("12"), "£12")
+                let cost = try store.createField(name: "Cost", type: .number, suffix: " zł")
+                try expectEqual(cost.shown("12"), "12 zł") // the space stays
+                let note = try store.createField(name: "Note", type: .text, prefix: "x", suffix: "y")
+                try expectEqual(note.prefix + note.suffix, "")
+                try expectEqual(note.shown("12"), "12")
+                let updated = try store.updateField("Cost", prefix: "PLN\n", suffix: "")
+                try expectEqual(updated.prefix, "PLN ")
+                try expectEqual(updated.suffix, "")
+                try expectEqual(try store.updateField("Cost", newName: "Costs").prefix, "PLN ") // nil leaves them
+            }
+        }
+
+        test("A field can be used in chosen projects only") {
+            try withStore { store in
+                try store.createProject("Home")
+                try store.createProject("Work")
+                let hours = try store.createField(name: "Hours", type: .number, defaultValue: "1", projects: ["work"])
+                try expectEqual(hours.projects, ["Work"])
+                try expect(hours.applies(to: "WORK") && !hours.applies(to: "Home") && !hours.applies(to: nil))
+                try expect(try store.requireField("Status").applies(to: nil), "nil projects: every project")
+                try expectError("No project named 'Nope'") { _ = try store.createField(name: "X", type: .text, projects: ["Nope"]) }
+                var changes = TaskChanges()
+                changes.project = "Work"
+                let work = try store.createTask(title: "Build", changes)
+                try expectEqual(work.fields["Hours"], "1") // the default, for a project that uses it
+                changes.project = "Home"
+                let home = try store.createTask(title: "Sweep", changes)
+                try expect(home.fields["Hours"] == nil, "no default where it is not used")
+                var set = TaskChanges()
+                set.fields = ["Hours": "3"]
+                try expectError("'Hours' is not used in project 'Home'") { _ = try store.updateTask(home.id, set) }
+                let loose = try store.createTask(title: "Loose")
+                try expectError("tasks without a project") { _ = try store.updateTask(loose.id, set) }
+                set.fields = ["Hours": nil]
+                _ = try store.updateTask(home.id, set) // clearing is always allowed
+                var cleared = TaskChanges()
+                cleared.project = "Work"
+                cleared.fields = ["Hours": nil]
+                try expect(try store.createTask(title: "No hours", cleared).fields["Hours"] == nil, "a value left out on purpose stays out")
+                try store.renameProject("Work", to: "Job")
+                try expectEqual(try store.requireField("Hours").projects, ["Job"])
+                try expectEqual(try store.updateField("Hours", projects: .some(["Home", "Job"])).projects, ["Home", "Job"])
+                try store.deleteProject("Home")
+                try expectEqual(try store.requireField("Hours").projects, ["Job"])
+                try expect(try store.updateField("Hours", projects: .some(nil)).projects == nil)
+                try expect(try store.updateField("Hours", newName: "Time").projects == nil, "nil leaves them")
+            }
+        }
+
         test("Deleting a field removes its values from tasks") {
             try withStore { store in
                 let task = try store.createTask(title: "Gone field")

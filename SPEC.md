@@ -38,7 +38,7 @@ Overview, Timeline, Calendar and Dashboard tabs; assignees and the People field 
 
 ## 2. Data model and storage
 
-All data lives in one SQLite file shared by the app, the CLI and the MCP server: `~/Library/Application Support/DayDo/daydo.sqlite`, or the path in `$DAYDO_DB`. The database runs in WAL mode with foreign keys on. The schema version is `PRAGMA user_version` (currently 2) and older files migrate forward in one transaction.
+All data lives in one SQLite file shared by the app, the CLI and the MCP server: `~/Library/Application Support/DayDo/daydo.sqlite`, or the path in `$DAYDO_DB`. The database runs in WAL mode with foreign keys on. The schema version is `PRAGMA user_version` (currently 3) and older files migrate forward in one transaction.
 
 ### 2.1 Task
 
@@ -63,14 +63,14 @@ A task is **blocked** while any task blocking it is still open.
 
 ### 2.2 Custom fields
 
-A field has a unique name (case-insensitive), a type, an order and an optional default applied to new tasks.
+A field has a unique name (case-insensitive), a type, an order, an optional default applied to new tasks, and the projects that use it (every project unless some are chosen; stored as a JSON list of project ids in `fields.project_ids`, NULL for every project). A task’s project decides which fields it has: a default goes only to new tasks whose project uses the field, and a value can only be set there.
 
 | Type | Stored value | Rules |
 | --- | --- | --- |
 | Single-select | an option name | At least one option; options unique (case-insensitive) and non-empty. Input matches options case-insensitively. Options are stored as `[{"name", "color"}]` in order. |
 | Date | YYYY-MM-DD | Must be a real date. |
 | Text | text | Free text. |
-| Number | text holding a number | Must parse as a number. |
+| Number | text holding a number | Must parse as a number. An optional prefix and suffix (`fields.prefix`, `fields.suffix`; spaces kept, line breaks become spaces) are shown around the value everywhere it appears (“£12”, “12 zł”) but never stored in it. Other types have none. |
 
 **Status** is seeded as a select field with To do, In progress, Waiting and Done (default To do). A new option gets the next of the 7 option colours. Renaming an option moves every task that had it. Deleting an option clears it from its tasks; deleting a field removes its values.
 
@@ -188,7 +188,7 @@ Each view remembers its own grouping, sort, filters, columns and collapsed secti
 Opened by the cog or ⌘,. Drawn inside the window (520 × 520 pt) over a dimmed backdrop; Esc, a backdrop click or Done close it. Four tabs:
 
 - **Projects:** per project a colour square (menu of the 15 project colours), the name (click to rename), “N open”, and delete (asks first: “Its tasks stay, without a project.”). Then a “New project” field with Add project; Return adds and keeps the cursor there.
-- **Fields:** each field with its type icon, name and Edit…, then Add field. The field editor (400 pt wide) replaces the tabs: name, type (Single-select, Date, Text, Number) and, for single-select, the options, each with a colour dot menu and a name, reorderable, plus Add option. Delete field… asks first: “Every task loses its ‹field› value.”
+- **Fields:** each field with its type icon, name and Edit…, then Add field. The field editor (400 pt wide) replaces the tabs: name, type (Single-select, Date, Text, Number) and, for single-select, the options, each with a colour dot menu and a name, reorderable, plus Add option. For a number field, a Prefix and a Suffix box (such as “£”, “$”, “ zł” or “h”) with a preview line (“Shown as £12”); they are only shown, the stored value stays a plain number, and spaces in them are kept so “ zł” shows “12 zł”. Then **Use in**: “Every project” (ticked by default) or, unticked, a scrolling list of projects to tick (140 pt high). In a project that does not use a field, the field is left out of the task panel and the list’s columns (when that project is shown), its cells are empty and do nothing, cards show no chip for it, new tasks get no default for it, and setting it is refused (“‘Price’ is not used in project ‘Home’”); clearing is always allowed, and values a task already has are kept (shown again if the project uses the field later). Renaming a project keeps it chosen; deleting one drops it. Delete field… asks first: “Every task loses its ‹field› value.”
 - **Capacity:** hours per working day (number field), working days (Mon–Sun toggles), days off (DD.MM.YYYY field, Add day off, a list with × each).
 - **Shortcuts:** every single-key shortcut (section 10.2), one row each: its name, its key as a key cap (click to record a new one) and × to remove it; Reset to defaults; then the fixed keys in small grey text. ? opens Settings on this tab.
 
@@ -761,9 +761,9 @@ The same executable is the app, an MCP server and a command-line tool, and all t
 | update\_project | name\*, new\_name, color | Renames or recolours |
 | rename\_project | name\*, new\_name\* | Renames (alias) |
 | delete\_project | name\* | Deletes; tasks stay without a project |
-| list\_fields | – | Fields with type, options (with colours) and default |
-| create\_field | name\*, type\* (text, number, select, date), options (names or {name, color}), default | Adds a field |
-| update\_field | name\*, new\_name, options (full list, in order), default, rename\_option\_from + rename\_option\_to | Renames, reorders or recolours options, sets the default; tasks follow a renamed option |
+| list\_fields | – | Fields with type, options (with colours), default, prefix and suffix (numbers, when set) and projects (when not every project) |
+| create\_field | name\*, type\* (text, number, select, date), options (names or {name, color}), default, prefix, suffix, projects (names) | Adds a field |
+| update\_field | name\*, new\_name, options (full list, in order), default, rename\_option\_from + rename\_option\_to, prefix, suffix (“” removes), projects (null: every project) | Renames, reorders or recolours options, sets the default, prefix, suffix and projects; tasks follow a renamed option |
 | delete\_option | name\*, option\* | Removes an option; tasks lose that value |
 | delete\_field | name\* | Deletes a field and its values |
 

@@ -353,7 +353,7 @@ struct FieldsTable: View {
                 InlineText(value: task.estimateHours.map(Format.hours) ?? "", placeholder: "–") { model.setEstimate(task.id, $0) }
             }
             FieldsTableRow(icon: "flag", name: "Priority") { PriorityCell(task: task) }
-            ForEach(model.fields, id: \.name) { field in
+            ForEach(model.fields.filter { $0.applies(to: task.project) }, id: \.name) { field in
                 FieldsTableRow(icon: FieldSheet.typeIcons[field.type] ?? "circle", name: field.name) {
                     FieldCell(task: task, field: field)
                 }

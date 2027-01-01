@@ -4,12 +4,19 @@ import Foundation
 
 extension Store {
     func fields() throws -> [CustomField] {
-        try db.query("SELECT * FROM fields ORDER BY position, id").map(Self.field(from:))
+        try db.query("SELECT * FROM fields ORDER BY position, id").map(field(from:))
     }
 
     func field(named name: String) throws -> CustomField? {
         try db.query("SELECT * FROM fields WHERE name = ?", [name.trimmingCharacters(in: .whitespaces)])
-            .first.map(Self.field(from:))
+            .first.map(field(from:))
+    }
+
+    /// A stored field, with its projects by name.
+    func field(from row: Row) throws -> CustomField {
+        var field = Self.field(from: row)
+        field.projects = try projectNames(row.text("project_ids"))
+        return field
     }
 
     func requireField(_ name: String) throws -> CustomField {
@@ -17,26 +24,65 @@ extension Store {
         return field
     }
 
-    /// `colors` are palette slots for the options; missing ones are picked so neighbours differ.
+    /// `colors` are palette slots for the options; missing ones are picked so neighbours differ. `prefix` and
+    /// `suffix` are for number fields; `projects` nil means every project.
     func createField(name: String, type: FieldType, options: [String] = [], defaultValue: String? = nil,
-                     colors: [Int]? = nil) throws -> CustomField {
+                     colors: [Int]? = nil, prefix: String = "", suffix: String = "", projects: [String]? = nil) throws -> CustomField {
         try db.transaction {
             let cleaned = Self.cleanOptions(options, for: type)
-            let draft = CustomField(id: 0, name: name.trimmingCharacters(in: .whitespaces), type: type, options: cleaned,
+            var draft = CustomField(id: 0, name: name.trimmingCharacters(in: .whitespaces), type: type, options: cleaned,
                                     defaultValue: nonEmpty(defaultValue),
                                     colors: Self.optionColors(cleaned, given: colors, previous: nil))
+            Self.setAffixes(&draft, prefix: prefix, suffix: suffix)
             let field = try validated(draft)
             let position = try db.query("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM fields").first?.int("next") ?? 0
-            try db.run("INSERT INTO fields (name, type, options, default_value, position) VALUES (?, ?, ?, ?, ?)",
-                       [field.name, type.rawValue, Self.encodeOptions(field), field.defaultValue, position])
+            try db.run("""
+                INSERT INTO fields (name, type, options, default_value, position, prefix, suffix, project_ids)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, [field.name, type.rawValue, Self.encodeOptions(field), field.defaultValue, position, field.prefix,
+                      field.suffix, try projectIDs(projects)])
             return try requireField(field.name)
         }
     }
 
+    /// Prefix and suffix only mean something on a number field; other types keep them empty. Spaces stay, so
+    /// " zł" shows as "12 zł"; line breaks become spaces.
+    static func setAffixes(_ field: inout CustomField, prefix: String?, suffix: String?) {
+        let number = field.type == .number
+        field.prefix = number ? affix(prefix ?? field.prefix) : ""
+        field.suffix = number ? affix(suffix ?? field.suffix) : ""
+    }
+
+    static func affix(_ text: String) -> String {
+        text.components(separatedBy: .newlines).joined(separator: " ")
+    }
+
+    /// The projects as stored: a JSON list of their ids, or NULL for every project. Unknown names are refused.
+    private func projectIDs(_ names: [String]?) throws -> String? {
+        guard let names = names else { return nil }
+        let ids = try names.map { name -> Int64 in
+            guard let row = try db.query("SELECT id FROM projects WHERE name = ?", [name.trimmingCharacters(in: .whitespaces)]).first else {
+                throw AppError("No project named '\(name)'")
+            }
+            return row.int("id")
+        }
+        return "[" + ids.map(String.init).joined(separator: ",") + "]"
+    }
+
+    /// Stored project ids back to names, in name order; ids of deleted projects drop out.
+    private func projectNames(_ stored: String?) throws -> [String]? {
+        guard let stored = stored else { return nil }
+        let ids = Set(((try? JSONSerialization.jsonObject(with: Data(stored.utf8))) as? [NSNumber] ?? []).map(\.int64Value))
+        return try db.query("SELECT id, name FROM projects ORDER BY name COLLATE NOCASE")
+            .filter { ids.contains($0.int("id")) }.map { $0.string("name") }
+    }
+
     /// Renames the field, replaces its options (their order is the board's column order), their colours or its default.
     /// Options that stay keep their colour unless new colours are given.
+    /// `projects`: nil leaves them, `.some(nil)` uses the field in every project, a list in those projects only.
     func updateField(_ name: String, newName: String? = nil, options: [String]? = nil,
-                     defaultValue: String?? = nil, colors: [Int]? = nil) throws -> CustomField {
+                     defaultValue: String?? = nil, colors: [Int]? = nil, prefix: String? = nil, suffix: String? = nil,
+                     projects: [String]?? = nil) throws -> CustomField {
         try db.transaction {
             let old = try requireField(name)
             var field = old
@@ -46,10 +92,12 @@ extension Store {
             if let value = defaultValue {
                 field.defaultValue = nonEmpty(value)
             }
+            Self.setAffixes(&field, prefix: prefix, suffix: suffix)
             field = try validated(field)
             try ensureOptionsCoverValues(field)
-            try db.run("UPDATE fields SET name = ?, options = ?, default_value = ? WHERE id = ?",
-                       [field.name, Self.encodeOptions(field), field.defaultValue, field.id])
+            let stored = try projects.map(projectIDs) ?? db.query("SELECT project_ids FROM fields WHERE id = ?", [field.id]).first?.text("project_ids")
+            try db.run("UPDATE fields SET name = ?, options = ?, default_value = ?, prefix = ?, suffix = ?, project_ids = ? WHERE id = ?",
+                       [field.name, Self.encodeOptions(field), field.defaultValue, field.prefix, field.suffix, stored, field.id])
             return try requireField(field.name)
         }
     }
@@ -107,7 +155,8 @@ extension Store {
     static func field(from row: Row) -> CustomField {
         let options = decodeOptions(row.string("options"))
         return CustomField(id: row.int("id"), name: row.string("name"), type: FieldType(rawValue: row.string("type")) ?? .text,
-                           options: options.map(\.name), defaultValue: row.text("default_value"), colors: options.map(\.color))
+                           options: options.map(\.name), defaultValue: row.text("default_value"), colors: options.map(\.color),
+                           prefix: row.text("prefix") ?? "", suffix: row.text("suffix") ?? "")
     }
 
     /// Options are stored as `[{"name": "To do", "color": 0}, …]`.
@@ -196,9 +245,17 @@ extension Store {
         return option
     }
 
+    /// Sets values; a field the task's project does not use is refused (clearing one is always allowed).
     func setFieldValues(_ taskID: Int64, _ values: [String: String?]) throws {
+        guard !values.isEmpty else { return }
+        let project = try requireTask(taskID).project
         for (name, value) in values.sorted(by: { $0.key < $1.key }) {
-            try setFieldValue(taskID, try requireField(name), nonEmpty(value))
+            let field = try requireField(name)
+            let text = nonEmpty(value)
+            guard text == nil || field.applies(to: project) else {
+                throw AppError("'\(field.name)' is not used in \(project.map { "project '\($0)'" } ?? "tasks without a project")")
+            }
+            try setFieldValue(taskID, field, text)
         }
     }
 
@@ -211,8 +268,12 @@ extension Store {
                    [taskID, field.id, try Self.normalize(value, for: field)])
     }
 
-    func applyFieldDefaults(to taskID: Int64) throws {
-        for field in try fields() {
+    /// Gives a new task the defaults of the fields its project uses, except those it was created with a value for
+    /// (or without, on purpose).
+    func applyFieldDefaults(to taskID: Int64, except named: Set<String> = []) throws {
+        let task = try requireTask(taskID)
+        let skipped = Set(named.map { $0.lowercased() })
+        for field in try fields() where !skipped.contains(field.name.lowercased()) && field.applies(to: task.project) {
             if let value = field.defaultValue {
                 try setFieldValue(taskID, field, value)
             }

@@ -252,6 +252,14 @@ enum AgentTests {
                 try expectEqual(optionNames(renamed), ["Calm", "High"])
                 try expect(renamed["default"] == nil)
                 try expectEqual(try call(store, "delete_field", ["name": "Mood"])["deleted_field"] as? String, "Mood")
+                _ = try call(store, "create_project", ["name": "Shop"])
+                let price = try call(store, "create_field", ["name": "Price", "type": "number", "prefix": "$", "projects": ["Shop"]])
+                try expectEqual(price["prefix"] as? String, "$")
+                try expect(price["suffix"] == nil, "empty ones are left out")
+                try expectEqual(price["projects"] as? [String], ["Shop"])
+                let changed = try call(store, "update_field", ["name": "Price", "prefix": "", "suffix": " zł", "projects": NSNull()])
+                try expect(changed["prefix"] == nil && changed["projects"] == nil)
+                try expectEqual(changed["suffix"] as? String, " zł")
             }
         }
     }

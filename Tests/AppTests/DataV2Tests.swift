@@ -17,7 +17,7 @@ enum DataV2Tests {
     // MARK: - Migration
 
     static func runMigration(_ test: TestRunner) {
-        test("A v1 database upgrades to v2 and keeps its options, projects and comments") {
+        test("A v1 database upgrades to the current schema and keeps its options, projects and comments") {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-migrate-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -32,8 +32,9 @@ enum DataV2Tests {
                     """)
             }
             let store = try Store.open(path: path)
-            try expectEqual(try store.db.query("PRAGMA user_version").first?.int("user_version"), 2)
+            try expectEqual(try store.db.query("PRAGMA user_version").first?.int("user_version"), Store.schemaVersion)
             let status = try store.requireField("Status")
+            try expect(status.prefix.isEmpty && status.suffix.isEmpty && status.projects == nil, "v3: no affixes, every project")
             try expectEqual(status.options, ["To do", "In progress", "Waiting", "Done"])
             try expectEqual(status.colors, [0, 1, 2, 3])
             try expectEqual(try store.projects().map(\.color), [0, 1])

@@ -45,11 +45,27 @@ struct CustomField: Equatable {
     var defaultValue: String?
     /// Palette slot of each option, parallel to `options`.
     var colors: [Int] = []
+    /// Shown before and after a number field's value, such as "£" or "zł"; stored values stay plain numbers.
+    var prefix = ""
+    var suffix = ""
+    /// The projects that use the field; nil means every project. Elsewhere it is hidden and cannot be set.
+    var projects: [String]?
 
     /// The option's palette slot; options without one use their position.
     func color(of option: String) -> Int {
         guard let index = options.firstIndex(of: option) else { return 0 }
         return index < colors.count ? colors[index] : index
+    }
+
+    /// True when a task in `project` (nil: no project) has this field.
+    func applies(to project: String?) -> Bool {
+        guard let projects = projects else { return true }
+        return project.map { name in projects.contains { $0.caseInsensitiveCompare(name) == .orderedSame } } ?? false
+    }
+
+    /// A value as shown: a number with its prefix and suffix ("£12", "12 zł"); any other value as stored.
+    func shown(_ value: String) -> String {
+        type == .number ? prefix + value + suffix : value
     }
 }
 

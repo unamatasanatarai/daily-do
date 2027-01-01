@@ -773,6 +773,10 @@ enum UITests {
                 try show(DependencyRow(task: task, dependency: Dependency(other: ids[1], blockedBy: false)), model)
                 try show(FieldSheet(field: status), model)
                 try show(FieldSheet(field: nil), model)
+                let priced = CustomField(id: 99, name: "Price", type: .number, options: [], prefix: "£", suffix: " net",
+                                         projects: ["Work"])
+                try show(FieldSheet(field: priced), model, height: 700)
+                try show(TextValueCell(task: TaskItem(id: 5, title: "P", fields: ["Price": "4"]), field: priced), model)
                 try show(NameSheet(prompt: .renameProject("Work")), model)
                 try show(SettingsSheet(), model, width: 560, height: 560)
                 try show(ProjectSettings(), model)

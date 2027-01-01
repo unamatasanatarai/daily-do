@@ -6,7 +6,7 @@ final class Store {
     /// Who changes made through this store are recorded as: `me` in the app, `ai` over MCP, `cli` in a shell.
     var author = "me"
 
-    static let schemaVersion: Int64 = 2
+    static let schemaVersion: Int64 = 3
 
     init(path: String) throws {
         db = try SQLiteDatabase(path: path)
@@ -33,12 +33,20 @@ final class Store {
         let version = try db.query("PRAGMA user_version").first?.int("user_version") ?? 0
         guard version < Self.schemaVersion else { return }
         try db.transaction {
-            for (index, step) in [Self.schemaV1, Self.schemaV2].enumerated() where index >= version {
+            for (index, step) in [Self.schemaV1, Self.schemaV2, Self.schemaV3].enumerated() where index >= version {
                 try db.execute(step)
             }
             try db.execute("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }
+
+    /// Number fields' prefix and suffix, and the projects a field is used in (a JSON list of project ids; NULL
+    /// means every project).
+    private static let schemaV3 = """
+    ALTER TABLE fields ADD COLUMN prefix TEXT NOT NULL DEFAULT '';
+    ALTER TABLE fields ADD COLUMN suffix TEXT NOT NULL DEFAULT '';
+    ALTER TABLE fields ADD COLUMN project_ids TEXT;
+    """
 
     /// Colours for projects, edited comments, task history and workload settings.
     /// Select options gain colours inside their JSON, which still reads the plain v1 list.
@@ -122,11 +130,12 @@ final class Store {
             try db.run("INSERT INTO tasks (title, position, created_at, updated_at) VALUES (?, ?, ?, ?)",
                        [title, position, now, now])
             let id = db.lastInsertID
-            try applyFieldDefaults(to: id)
             var all = changes
             all.title = changes.title ?? title
             try record(id, "created this task")
-            return try apply(all, to: id)
+            _ = try apply(all, to: id)
+            try applyFieldDefaults(to: id, except: Set(changes.fields.keys))
+            return try requireTask(id)
         }
     }
 

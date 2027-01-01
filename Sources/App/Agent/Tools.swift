@@ -293,7 +293,10 @@ enum Tools {
                 "name": prop("string", "Field name"),
                 "type": ["type": "string", "enum": FieldType.allCases.map(\.rawValue), "description": "Value type"] as [String: Any],
                 "options": prop("array", "For select fields: the choices, in board column order, as names or {\"name\", \"color\"} objects"),
-                "default": prop("string", "Value new tasks get")
+                "default": prop("string", "Value new tasks get"),
+                "prefix": prop("string", "Number fields: shown before the value, such as \"£\" or \"$\""),
+                "suffix": prop("string", "Number fields: shown after the value, such as \" zł\" or \"h\""),
+                "projects": prop("array", "Only these projects use the field (names); leave out for every project")
              ],
              required: ["name", "type"], primary: "name", run: createField),
         Tool(name: "update_field",
@@ -304,7 +307,10 @@ enum Tools {
                 "options": prop("array", "The full new option list (names or {\"name\", \"color\"} objects); options still used by tasks cannot be dropped. Options that stay keep their colour"),
                 "default": prop(["string", "null"], "Value new tasks get; null removes it"),
                 "rename_option_from": prop("string", "An option to rename…"),
-                "rename_option_to": prop("string", "…to this")
+                "rename_option_to": prop("string", "…to this"),
+                "prefix": prop("string", "Number fields: shown before the value; \"\" removes it"),
+                "suffix": prop("string", "Number fields: shown after the value; \"\" removes it"),
+                "projects": prop(["array", "null"], "Only these projects use the field (names); null for every project")
              ],
              required: ["name"], primary: "name", run: updateField),
         Tool(name: "delete_option", description: "Remove one option of a select field; tasks that had it lose the value.",
@@ -327,7 +333,9 @@ enum Tools {
         }
         let options = try args.options("options")
         let field = try store.createField(name: try args.requiredString("name"), type: type, options: options?.names ?? [],
-                                          defaultValue: try args.string("default"), colors: options?.colors)
+                                          defaultValue: try args.string("default"), colors: options?.colors,
+                                          prefix: try args.string("prefix") ?? "", suffix: try args.string("suffix") ?? "",
+                                          projects: try args.strings("projects"))
         return ToolJSON.field(field)
     }
 
@@ -338,7 +346,9 @@ enum Tools {
         }
         let options = try args.options("options")
         let field = try store.updateField(name, newName: try args.string("new_name"), options: options?.names,
-                                          defaultValue: try args.nullable("default", args.string), colors: options?.colors)
+                                          defaultValue: try args.nullable("default", args.string), colors: options?.colors,
+                                          prefix: try args.string("prefix"), suffix: try args.string("suffix"),
+                                          projects: try args.nullable("projects", args.strings))
         return ToolJSON.field(field)
     }
 }

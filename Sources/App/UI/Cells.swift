@@ -22,7 +22,7 @@ struct TextValueCell: View {
     let field: CustomField
 
     var body: some View {
-        InlineText(value: task.fields[field.name] ?? "") {
+        InlineText(value: task.fields[field.name] ?? "", shown: task.fields[field.name].map(field.shown)) {
             model.setField(task.id, field.name, nonEmpty($0))
         }
     }

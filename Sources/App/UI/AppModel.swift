@@ -114,7 +114,7 @@ final class AppModel: ObservableObject {
     /// While a bar is dragged: the day column its left end is over, highlighted down the timeline.
     @Published var dropColumn: Int?
     /// The workload's groups and days for the inputs they were made from (see `workloadData`).
-    var listColumnsCache: (fields: [CustomField], state: ViewState, columns: [ListColumn])?
+    var listColumnsCache: (fields: [CustomField], state: ViewState, project: String?, columns: [ListColumn])?
     var workloadCache: (key: WorkloadKey, dates: [String], groups: [WorkloadGroup], days: [WorkloadDay])?
     var dragScroll = 0.0
     /// The timeline's left and right edge in the workload's coordinates, for scrolling at the edges while dragging.
@@ -442,12 +442,16 @@ final class AppModel: ObservableObject {
     // MARK: - Fields
 
     /// Creates a field, or replaces an existing one's name, options and option colours.
-    func saveField(original: String?, name: String, type: FieldType, options: [String], colors: [Int]) {
+    /// What the field editor saves: name, options, a number's prefix and suffix, and its projects (nil: all).
+    func saveField(original: String?, name: String, type: FieldType, options: [String], colors: [Int], prefix: String = "",
+                   suffix: String = "", projects: [String]? = nil) {
         change {
             if let original = original {
-                _ = try store.updateField(original, newName: name, options: options, colors: colors)
+                _ = try store.updateField(original, newName: name, options: options, colors: colors, prefix: prefix, suffix: suffix,
+                                          projects: .some(projects))
             } else {
-                _ = try store.createField(name: name, type: type, options: options, colors: colors)
+                _ = try store.createField(name: name, type: type, options: options, colors: colors, prefix: prefix, suffix: suffix,
+                                          projects: projects)
             }
         }
     }

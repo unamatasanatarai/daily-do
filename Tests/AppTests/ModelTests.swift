@@ -351,6 +351,12 @@ enum ModelTests {
                 model.saveField(original: nil, name: "Size", type: .select, options: ["S", "M"], colors: [1, 2])
                 model.saveField(original: "Size", name: "Tier", type: .select, options: ["S", "M", "L"], colors: [1, 2, 3])
                 try expectEqual(model.field("Tier")?.options, ["S", "M", "L"])
+                model.saveField(original: nil, name: "Price", type: .number, options: [], colors: [], prefix: "£", suffix: "",
+                                projects: nil)
+                try expectEqual(model.field("Price")?.prefix, "£")
+                model.saveField(original: "Price", name: "Price", type: .number, options: [], colors: [], prefix: "", suffix: " zł")
+                try expectEqual(model.field("Price")?.shown("3"), "3 zł")
+                model.deleteField("Price")
                 model.deleteField("Tier")
                 try expect(model.field("Tier") == nil)
                 model.submit(.newSection, "Later")
@@ -908,6 +914,37 @@ enum ModelTests {
                 try expect(model.perform(.up))
                 model.projectFilter = "No such project"
                 try expect(!model.moveSelection(1))
+            }
+        }
+
+        test("Fields used in chosen projects: columns, cells, chips and the shown value") {
+            try UITests.withModel { model, ids in
+                model.saveField(original: nil, name: "Price", type: .number, options: [], colors: [], prefix: "£",
+                                projects: ["Work"])
+                model.setField(ids[0], "Price", "12")
+                try expect(model.allListColumns.contains { $0.id == "field:Price" }, "every project: all columns")
+                model.projectFilter = "Work"
+                try expect(model.allListColumns.contains { $0.id == "field:Price" })
+                model.createProject("Home")
+                model.projectFilter = "Home"
+                try expect(!model.allListColumns.contains { $0.id == "field:Price" }, "hidden where the project does not use it")
+                model.projectFilter = nil
+                let price = model.field("Price")
+                let alpha = model.task(ids[0])!
+                let bravo = model.task(ids[1])!
+                try expectEqual(CellKind.of("field:Price", alpha, field: price), .edit(.text("Price")))
+                try expectEqual(CellKind.of("field:Price", bravo, field: price), .stamp(""))
+                try expectEqual(model.chip("field:Price", alpha)?.text, "£12")
+                try expect(model.chip("field:Price", bravo) == nil)
+                try expectEqual(AppModel.sectionTitle("12", price!), "£12")
+                let row = TaskRowView(frame: .zero)
+                row.show(task: alpha, model: model, columns: [], nameWidth: 340, editing: nil)
+                try expectEqual(row.shownValue(.text("Price")), "£12")
+                try expectEqual(row.shownValue(.title), "Alpha")
+                row.show(task: bravo, model: model, columns: [], nameWidth: 340, editing: nil)
+                try expectEqual(row.shownValue(.text("Price")), "")
+                try expectEqual(FieldSheet.toggled(["A"], "B", true), ["A", "B"])
+                try expectEqual(FieldSheet.toggled(["A", "B"], "B", false), ["A"])
             }
         }
 

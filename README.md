@@ -95,7 +95,7 @@ The fixed keys:
 | Project | One per task; created on first use |
 | Due date | One `due_date`, or a range from `start_date` to `due_date` |
 | Estimate | `estimate_hours`, spread evenly over the date range in the workload |
-| Custom fields | Your own fields of type text, number, select or date. **Status** is a select field seeded with *To do, In progress, Waiting, Done*; rename, reorder or add options freely |
+| Custom fields | Your own fields of type text, number, select or date. **Status** is a select field seeded with *To do, In progress, Waiting, Done*; rename, reorder or add options freely. Number fields can show a prefix or suffix (£12, $12, 12 zł). Each field is used in every project, or only in the projects you pick |
 | Blocks / blocked by | "DD-2 blocks DD-4". A task is *blocked* while any task blocking it is still open. Cycles are refused |
 | Comments | Each one records who wrote it: you, the AI or the CLI |
 

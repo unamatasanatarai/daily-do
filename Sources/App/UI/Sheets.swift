@@ -7,6 +7,10 @@ struct FieldSheet: View {
     @State var name: String
     @State var type: FieldType
     @State var options: [OptionDraft]
+    @State var prefix: String
+    @State var suffix: String
+    /// nil: every project.
+    @State var projects: Set<String>?
     @State private var confirmDelete = false
 
     struct OptionDraft: Identifiable, Equatable {
@@ -21,6 +25,9 @@ struct FieldSheet: View {
         _type = State(initialValue: field?.type ?? .select)
         _options = State(initialValue: field.map { field in field.options.map { OptionDraft(name: $0, color: field.color(of: $0)) } }
                          ?? [OptionDraft(name: "", color: 0)])
+        _prefix = State(initialValue: field?.prefix ?? "")
+        _suffix = State(initialValue: field?.suffix ?? "")
+        _projects = State(initialValue: field?.projects.map(Set.init))
     }
 
     static let types: [FieldType] = [.select, .date, .text, .number]
@@ -47,6 +54,15 @@ struct FieldSheet: View {
             if type == .select {
                 optionEditor
             }
+            if type == .number {
+                HStack {
+                    TextInput(placeholder: "Prefix, such as £ or $", text: $prefix)
+                    TextInput(placeholder: "Suffix, such as zł or h", text: $suffix)
+                }
+                Text("Shown as \(prefix)12\(suffix). Add a space to keep it apart: “ zł” shows 12 zł.")
+                    .font(.system(size: 11)).foregroundColor(Theme.inkSoft)
+            }
+            projectPicker
             HStack {
                 if let field = original {
                     Button("Delete field…") { confirmDelete = true }
@@ -100,6 +116,31 @@ struct FieldSheet: View {
         }
     }
 
+    /// "Use in": every project, or the ticked ones. A field is hidden, and cannot be set, in the others.
+    private var projectPicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Use in").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.inkSoft)
+            Toggle("Every project", isOn: Binding(get: { projects == nil }, set: { projects = $0 ? nil : [] }))
+            if let chosen = projects {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(model.projects.map(\.name), id: \.self) { name in
+                            Toggle(name, isOn: Binding(get: { chosen.contains(name) }, set: { projects = Self.toggled(chosen, name, $0) }))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 18)
+                }
+                .frame(maxHeight: 140)
+            }
+        }
+        .toggleStyle(CheckToggleStyle())
+    }
+
+    static func toggled(_ set: Set<String>, _ name: String, _ on: Bool) -> Set<String> {
+        on ? set.union([name]) : set.subtracting([name])
+    }
+
     static func moved(_ options: [OptionDraft], _ id: UUID, by step: Int) -> [OptionDraft] {
         guard let index = options.firstIndex(where: { $0.id == id }), options.indices.contains(index + step) else { return options }
         var result = options
@@ -110,7 +151,8 @@ struct FieldSheet: View {
     func save() {
         let kept = options.filter { nonEmpty($0.name) != nil }
         model.fieldSheet = nil
-        model.saveField(original: original?.name, name: name, type: type, options: kept.map(\.name), colors: kept.map(\.color))
+        model.saveField(original: original?.name, name: name, type: type, options: kept.map(\.name), colors: kept.map(\.color),
+                        prefix: prefix, suffix: suffix, projects: projects.map { $0.sorted() })
     }
 }
 

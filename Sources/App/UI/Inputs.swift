@@ -681,6 +681,8 @@ enum FocusOut {
 /// Text that becomes an input when clicked; Return or leaving the input saves, Escape cancels.
 struct InlineText: View {
     let value: String
+    /// What shows while not editing, when it differs from the value (a number with its prefix and suffix).
+    var shown: String?
     var placeholder = ""
     var font = Font.system(size: 13)
     var alignment = Alignment.leading
@@ -697,7 +699,7 @@ struct InlineText: View {
                 TextInput(placeholder: placeholder, text: $text, boxed: false, autofocus: true, submit: finish,
                           cancel: { editing = false }, focusChanged: { if !$0 { finish() } })
             } else {
-                Text(value.isEmpty ? placeholder : value)
+                Text(value.isEmpty ? placeholder : shown ?? value)
                     .strikethrough(struck)
                     .foregroundColor(value.isEmpty ? Theme.inkSoft : nil)
                     .lineLimit(1)
