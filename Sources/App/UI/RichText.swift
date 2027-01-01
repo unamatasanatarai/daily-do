@@ -550,7 +550,8 @@ final class RichTextView: NSTextView {
     /// The block of an empty last line, which has no character to carry it.
     private(set) var trailingBlock: Markdown.Block?
     private var loaded: String?
-    private var bar: FormatBar?
+    /// The toolbar above the box, told what applies as the caret moves; set by the text area.
+    weak var toolbar: FormatToolbarState?
 
     var storage: NSTextStorage { textStorage ?? NSTextStorage() }
     var markdown: String { Markdown.markdown(storage) }
@@ -647,7 +648,7 @@ final class RichTextView: NSTextView {
     }
 
     func selectionBlocks() -> [Markdown.Block] {
-        let paragraphs = (string as NSString).paragraphRange(for: selectedRange())
+        let paragraphs = (string as NSString).paragraphRange(for: selection)
         guard paragraphs.length > 0 else { return [caretBlock] }
         var blocks: [Markdown.Block] = []
         storage.enumerateAttribute(.block, in: paragraphs) { value, _, _ in
@@ -719,39 +720,63 @@ final class RichTextView: NSTextView {
     }
 
     func has(_ flag: InlineStyle) -> Bool {
-        selectedRange().length > 0 && RichStyle.all(storage, selectedRange(), have: flag)
+        selection.length > 0 && RichStyle.all(storage, selection, have: flag)
     }
 
-    /// ⌘K: removes the selection's link, or links it to the copied address (or to itself, when it is one);
-    /// otherwise asks for the address under the selection.
-    func toggleLink() {
-        let range = selectedRange()
-        guard range.length > 0 else { return NSSound.beep() }
-        if RichStyle.hasLink(storage, range, madeOnly: true) {
-            return setLink(nil, range)
-        }
-        guard let target = linkTarget(range) else { return askLink(range) }
-        setLink(target, range)
+    /// ⌘K and the link icon: always the link card, never a link made behind your back. It edits the link the
+    /// caret or selection is in, or links the selection (the copied address, or the selected text when it is
+    /// one, filled in to confirm).
+    func editLink() {
+        guard let range = linkRange() else { return NSSound.beep() }
+        let existing = madeLink(at: range.location)?.url
+        askLink(range, initial: (existing ?? linkTarget(range))?.absoluteString ?? "", existing: existing)
     }
 
-    /// A small card under the selection with an address field; Return links, Esc or a click elsewhere cancels.
-    func askLink(_ range: NSRange) {
-        hideBar()
+    /// What the link card works on: the user's link the caret or selection starts in, or else the selection.
+    func linkRange() -> NSRange? {
+        let selection = self.selection
+        let made = madeLink(at: selection.location) ?? (selection.length == 0 ? madeLink(at: selection.location - 1) : nil)
+        // A selection reaching past the link is a new, longer link.
+        let inside = made.map { NSIntersectionRange($0.range, selection) == selection || selection.length == 0 } ?? false
+        return inside ? made?.range : (selection.length > 0 ? selection : nil)
+    }
+
+    func madeLink(at index: Int) -> (url: URL, range: NSRange, made: Bool)? {
+        link(at: index).flatMap { $0.made ? $0 : nil }
+    }
+
+    /// The link card under the range: the address field (Return applies; emptied, it unlinks), and for an
+    /// existing link ↗ to open it and × to unlink. Esc or a click elsewhere cancels.
+    func askLink(_ range: NSRange, initial: String, existing: URL?) {
         var panel: FloatingPanel?
-        let prompt = LinkPrompt { [weak self] text in
+        let finish = { (action: () -> Void) in
             panel?.dismiss()
-            self?.linkTyped(text, range)
+            panel = nil
+            action()
         }
-        let selection = firstRect(forCharacterRange: range, actualRange: nil)
-        panel = FloatingPanel.presentCard(AnyView(prompt), NSPoint(x: selection.minX, y: selection.minY - 4), window) {}
+        // An address that is not one beeps and keeps the card, with what was typed, open.
+        let prompt = LinkPrompt(initial: initial, existing: existing != nil,
+                                apply: { [weak self] text in Self.address(text) == nil ? NSSound.beep() : finish { self?.linkTyped(text, range) } },
+                                open: { [weak self] in finish { existing.map { self?.openLink($0) } } },
+                                remove: { [weak self] in finish { self?.linkTyped("", range) } })
+        let under = firstRect(forCharacterRange: range, actualRange: nil)
+        panel = FloatingPanel.presentCard(AnyView(prompt), NSPoint(x: under.minX, y: under.minY - 4), window) {}
     }
 
-    /// Links the range to the typed address ("example.com" is taken as https), back in editing with it selected.
+    /// Back in editing with the range selected: links it to the typed address ("example.com" is taken as https),
+    /// or unlinks it when the address is empty.
     func linkTyped(_ text: String, _ range: NSRange) {
-        guard let url = Self.url(from: text) ?? Self.url(from: "https://" + text), NSMaxRange(range) <= storage.length else { return }
+        guard NSMaxRange(range) <= storage.length, let address = Self.address(text) else { return }
         window?.makeFirstResponder(self)
         setSelectedRange(range)
-        setLink(url, range)
+        setLink(address.url, range)
+    }
+
+    /// A typed address: `url` nil for an empty one (unlink); nil when it is not an address.
+    static func address(_ text: String) -> (url: URL?, Void)? {
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return (nil, ()) }
+        return (url(from: typed) ?? url(from: "https://" + typed)).map { ($0, ()) }
     }
 
     /// The copied address, or the selected text when it is one.
@@ -801,7 +826,7 @@ final class RichTextView: NSTextView {
     }
 
     static let shortcuts: [String: (RichTextView) -> Void] = ["b": { $0.toggle(.bold) }, "i": { $0.toggle(.italic) }, "u": { $0.toggle(.strike) },
-                                                              "e": { $0.toggle(.code) }, "k": { $0.toggleLink() }]
+                                                              "e": { $0.toggle(.code) }, "k": { $0.editLink() }]
 
     /// ⌘ and a letter, with no other modifier.
     static func shortcut(for event: NSEvent) -> ((RichTextView) -> Void)? {
@@ -868,6 +893,8 @@ final class RichTextView: NSTextView {
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
         linkTextAttributes = RichStyle.linkAttributes(editing: became)
+        // The window names its first responder once this returns.
+        DispatchQueue.main.async { [weak self] in self?.updateBar() }
         return became
     }
 
@@ -897,44 +924,28 @@ final class RichTextView: NSTextView {
         return url.map { ($0, range, storage.attribute(.autoLink, at: index, effectiveRange: nil) == nil) }
     }
 
-    /// The link the caret is in (or just after), with nothing selected.
-    func caretLink() -> (url: URL, range: NSRange, made: Bool)? {
-        let caret = selectedRange()
-        guard caret.length == 0 else { return nil }
-        return link(at: caret.location) ?? link(at: caret.location - 1)
-    }
-
-    /// Shows the bar while editing: the format icons above selected text, or the link bar above the link the caret
-    /// is in; hides it otherwise.
+    /// Tells the toolbar whether the text is being edited and which icons apply.
     func updateBar() {
-        guard let range = barRange(), let window = window, window.firstResponder === self else { return hideBar() }
-        let bar = self.bar ?? FormatBar(view: self)
-        self.bar = bar
-        bar.refresh()
-        Self.presentBar(bar, firstRect(forCharacterRange: range, actualRange: nil), window)
-    }
-
-    func barRange() -> NSRange? {
-        selectedRange().length > 0 ? selectedRange() : caretLink()?.range
+        toolbar?.update(self, editing: window?.firstResponder === self)
     }
 
     func hideBar() {
-        bar?.hide()
+        toolbar?.update(self, editing: false)
     }
 
-    /// Shows the bar above the selection (screen). Tests swap it, so no bar opens.
-    static var presentBar: (FormatBar, NSRect, NSWindow) -> Void = { bar, selection, window in bar.show(above: selection, in: window) }
+    /// The selection, inside the text (it can point past text just replaced).
+    var selection: NSRange {
+        let range = selectedRange()
+        let location = min(range.location, storage.length)
+        return NSRange(location: location, length: min(range.length, storage.length - location))
+    }
+
 }
 
-// MARK: - Format bar
+// MARK: - Toolbar
 
-/// The icons over selected text: bold, italic, strikethrough, code, link, heading, lists, checklist and quote.
-/// It never takes the keys, so the text stays in editing, and it moves with the window.
-final class FormatBar: NSPanel {
-    weak var view: RichTextView?
-    private let host = FirstClickHostingView(rootView: AnyView(EmptyView()))
-    private var monitor: Any?
-
+/// The formatting toolbar's actions: bold, italic, strikethrough, code, link | heading, lists, checklist, quote.
+enum FormatBar {
     typealias Action = (icon: String, help: String, run: (RichTextView) -> Void, on: (RichTextView) -> Bool)
 
     static let actions: [Action] = [
@@ -942,7 +953,7 @@ final class FormatBar: NSPanel {
         ("italic", "Italic  ⌘I", { $0.toggle(.italic) }, { $0.has(.italic) }),
         ("strikethrough", "Strikethrough  ⌘U", { $0.toggle(.strike) }, { $0.has(.strike) }),
         ("chevron.left.forwardslash.chevron.right", "Code  ⌘E", { $0.toggle(.code) }, { $0.has(.code) }),
-        ("link", "Link to the copied address  ⌘K", { $0.toggleLink() }, { RichStyle.hasLink($0.storage, $0.selectedRange(), madeOnly: true) }),
+        ("link", "Link  ⌘K", { $0.editLink() }, { $0.madeLink(at: $0.linkRange()?.location ?? -1) != nil }),
         ("textformat.size", "Heading", { $0.toggleBlock(.heading1) }, { $0.isBlock(.heading1) }),
         ("list.bullet", "Bulleted list", { $0.toggleBlock(.bullet) }, { $0.isBlock(.bullet) }),
         ("list.number", "Numbered list", { $0.toggleBlock(.number) }, { $0.isBlock(.number) }),
@@ -950,116 +961,68 @@ final class FormatBar: NSPanel {
         ("text.quote", "Quote", { $0.toggleBlock(.quote) }, { $0.isBlock(.quote) })
     ]
 
-    init(view: RichTextView) {
-        self.view = view
-        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = true
-        level = .popUpMenu
-        appearance = NSAppearance(named: .aqua)
-        contentView = host
-        refresh()
+    static let linkIndex = 4
+
+    /// The link icon is greyed when there is nothing to link.
+    static func enabled(_ view: RichTextView) -> [Bool] {
+        let canLink = view.linkRange() != nil
+        return actions.indices.map { $0 != linkIndex || canLink }
     }
+}
 
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
+/// What the toolbar shows: whether the text is being edited, and which icons apply. The text view updates it as
+/// the caret moves; the toolbar's clicks run on the text view.
+final class FormatToolbarState: ObservableObject {
+    weak var view: RichTextView?
+    @Published private(set) var editing = false
+    @Published private(set) var on = FormatBar.actions.map { _ in false }
+    @Published private(set) var enabled = FormatBar.actions.map { _ in true }
 
-    /// Redraws the icons, the ones that apply to the selection tinted; with the caret in a link, the link bar.
-    func refresh() {
-        guard let view = view else { return }
-        let formats = AnyView(FormatBarView(on: Self.actions.map { $0.on(view) }) { [weak self] in self?.run($0) })
-        host.rootView = view.caretLink().map { link in AnyView(Self.linkBar(link, view)) } ?? formats
-        setContentSize(host.fittingSize)
-    }
-
-    static func linkBar(_ link: (url: URL, range: NSRange, made: Bool), _ view: RichTextView) -> LinkBarView {
-        LinkBarView(url: link.url, removable: link.made, open: { [weak view] in view?.openLink(link.url) },
-                    remove: { [weak view] in view?.setLink(nil, link.range) })
+    /// Publishes only what changed (it runs on every key and caret move).
+    func update(_ view: RichTextView, editing: Bool) {
+        let on = editing ? FormatBar.actions.map { $0.on(view) } : self.on
+        let enabled = editing ? FormatBar.enabled(view) : self.enabled
+        if on != self.on { self.on = on }
+        if enabled != self.enabled { self.enabled = enabled }
+        if editing != self.editing { self.editing = editing }
     }
 
     func run(_ index: Int) {
-        view.map(Self.actions[index].run)
-        refresh()
-    }
-
-    /// Above the selection (screen) and inside the screen; below the selection when there is no room above.
-    static func frame(_ size: NSSize, above selection: NSRect, in screen: NSRect?) -> NSRect {
-        let bounds = screen ?? .infinite
-        let above = selection.maxY + 6
-        let y = above + size.height <= bounds.maxY ? above : selection.minY - 6 - size.height
-        let x = min(max(selection.minX, bounds.minX), bounds.maxX - size.width)
-        return NSRect(x: x, y: y, width: size.width, height: size.height)
-    }
-
-    /// Shown as a child of the window, so it moves with it; a scroll hides it (it would be left behind).
-    func show(above selection: NSRect, in window: NSWindow) {
-        setFrame(Self.frame(frame.size, above: selection, in: window.screen?.visibleFrame), display: true)
-        window.addChildWindow(self, ordered: .above)
-        monitor = monitor ?? NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            self?.hide()
-            return event
-        }
-    }
-
-    func hide() {
-        parent?.removeChildWindow(self)
-        orderOut(nil)
-        monitor.map(NSEvent.removeMonitor)
-        monitor = nil
+        guard let view = view else { return }
+        FormatBar.actions[index].run(view)
+        view.updateBar()
     }
 }
 
-/// Over the link the caret is in while editing: its address (a click opens it, like ⌘-click) and, for a link
-/// the user made, × to remove it.
-struct LinkBarView: View {
-    let url: URL
-    let removable: Bool
-    let open: () -> Void
-    let remove: () -> Void
+/// The toolbar in its own AppKit host: a click on it never takes the focus from the text (the host refuses it, and
+/// `FocusOut` leaves it alone), so the text stays in editing.
+struct FormatToolbar: NSViewRepresentable {
+    let state: FormatToolbarState
+
+    func makeNSView(context: Context) -> ToolbarHostingView {
+        ToolbarHostingView(rootView: AnyView(FormatToolbarView(state: state)))
+    }
+
+    func updateNSView(_ view: ToolbarHostingView, context: Context) {}
+}
+
+/// Clicks count at once and never make it the first responder.
+final class ToolbarHostingView: NSHostingView<AnyView>, KeepsTextFocus {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var acceptsFirstResponder: Bool { false }
+}
+
+struct FormatToolbarView: View {
+    @ObservedObject var state: FormatToolbarState
 
     var body: some View {
-        HStack(spacing: 2) {
-            Button(action: open) {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.up.right.square").font(.system(size: 12))
-                    Text(Self.shown(url)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 260, alignment: .leading)
-                }
-                .font(.system(size: 12.5))
-                .foregroundColor(Theme.accentInk)
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(ClickableButtonStyle())
-            .help("Open  ⌘-click")
-            if removable {
-                Rectangle().fill(Theme.border).frame(width: 1, height: 16).padding(.horizontal, 2)
-                Button(action: remove) { Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).frame(width: 24, height: 24) }
-                    .buttonStyle(ClickableButtonStyle())
-                    .foregroundColor(Theme.inkSoft)
-                    .help("Remove link")
-            }
-        }
-        .padding(3)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
-        .fixedSize()
+        FormatBarView(on: state.on, enabled: state.enabled, run: state.run)
     }
-
-    /// The address without its scheme; a task link as its ID.
-    static func shown(_ url: URL) -> String {
-        TaskLinks.task(in: url).map(TaskID.format) ?? url.absoluteString.replacingOccurrences(of: "^(https?://|mailto:)", with: "", options: .regularExpression)
-    }
-}
-
-/// Takes the first click even though its window is never key, so the bar's buttons work at once.
-final class FirstClickHostingView: NSHostingView<AnyView> {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 struct FormatBarView: View {
     let on: [Bool]
+    var enabled: [Bool] = FormatBar.actions.map { _ in true }
     let run: (Int) -> Void
 
     var body: some View {
@@ -1077,29 +1040,48 @@ struct FormatBarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ClickableButtonStyle())
+                .disabled(!enabled[index])
+                .opacity(enabled[index] ? 1 : 0.35)
                 .help(FormatBar.actions[index].help)
             }
         }
         .padding(3)
         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surface))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
+        .shadow(color: Color.black.opacity(0.08), radius: 4, y: 1)
         .fixedSize()
     }
 }
 
-/// The address field the link icon asks with.
+/// The link card: an address field (Return applies; emptied, it unlinks) and, for an existing link, ↗ to open
+/// it and × to unlink.
 struct LinkPrompt: View {
-    let done: (String) -> Void
-    @State private var text = ""
+    let existing: Bool
+    let apply: (String) -> Void
+    let open: () -> Void
+    let remove: () -> Void
+    @State private var text: String
+
+    init(initial: String, existing: Bool, apply: @escaping (String) -> Void, open: @escaping () -> Void, remove: @escaping () -> Void) {
+        self.existing = existing
+        self.apply = apply
+        self.open = open
+        self.remove = remove
+        _text = State(initialValue: initial)
+    }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "link").font(.system(size: 12)).foregroundColor(Theme.inkSoft)
-            TextInput(placeholder: "Paste or type an address", text: $text, boxed: false, autofocus: true) { done(text) }
+        HStack(spacing: 4) {
+            Image(systemName: "link").font(.system(size: 12)).foregroundColor(Theme.inkSoft).padding(.trailing, 2)
+            TextInput(placeholder: "Paste or type an address, then Return", text: $text, boxed: false, autofocus: true) { apply(text) }
+            if existing {
+                IconButton(symbol: "arrow.up.right.square", help: "Open link") { open() }
+                IconButton(symbol: "xmark", help: "Remove link") { remove() }
+            }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(width: 300)
+        .padding(.vertical, 6)
+        .frame(width: 340)
     }
 }
 

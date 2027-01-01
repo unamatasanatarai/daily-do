@@ -249,8 +249,9 @@ class TaskView: NSView, NSDraggingSource, NSViewToolTipOwner {
         }
     }
 
+    /// None under the task panel: the row runs on behind it.
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
-        tooltip(at: point) ?? ""
+        isTopmost(inWindow: convert(point, to: nil)) ? tooltip(at: point) ?? "" : ""
     }
 
     /// The circle's action.

@@ -25,44 +25,39 @@ enum RichTextTests {
             task.mouseEntered(with: move(10))
             task.cursorUpdate(with: move(10))
             try expect(task.hovered)
+            try expectEqual(task.view(task, stringForToolTip: 0, point: NSPoint(x: 5, y: 5), userData: nil), "")
             let links = (editor("").linkTextAttributes ?? [:])[.underlineStyle] as? Int
             try expectEqual(links, NSUnderlineStyle.single.rawValue)
         }
 
-        test("While editing, a click in a link edits it, ⌘-click opens it, and the link bar opens or removes it") {
+        test("While editing: a click in a link edits it, ⌘-click opens it; the link card works on the right range") {
             let view = editor("see [site](https://a.com) and https://b.com")
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: .borderless, backing: .buffered, defer: true)
             window.contentView = view.enclosingScrollView
-            let bars = RichTextView.presentBar
-            var shown: NSRect?
-            RichTextView.presentBar = { _, rect, _ in shown = rect }
-            defer { RichTextView.presentBar = bars }
             try expect(window.makeFirstResponder(view))
             try expect(view.linkTextAttributes?[.cursor] == nil, "no pointing hand over links while editing")
             try expect(view.linkTextAttributes?[.underlineStyle] != nil)
             view.clicked(onLink: URL(string: "https://a.com")!, at: 5)
             try expect(view.selectedRange().length == 0, "the click puts the caret, it does not open")
             view.setSelectedRange(NSRange(location: 6, length: 0))
-            try expect(view.caretLink()?.url.absoluteString == "https://a.com" && view.caretLink()?.made == true)
-            try expect(shown != nil, "the link bar shows over the link")
-            try expectEqual(view.barRange(), NSRange(location: 4, length: 4))
-            var opened: URL?
-            view.openLink = { opened = $0 }
-            let bar = FormatBar(view: view)
-            let link = view.caretLink()!
-            let linkBar = FormatBar.linkBar(link, view)
-            linkBar.open()
-            try expectEqual(opened?.absoluteString, "https://a.com")
-            try expect(render(linkBar, width: 340, height: 40) != nil && bar.frame.width > 40)
-            linkBar.remove()
-            try expectEqual(view.markdown, "see site and https://b.com")
-            view.setSelectedRange(NSRange(location: 14, length: 0))
-            try expect(view.caretLink()?.made == false, "a detected address is not the user's to remove")
-            view.setSelectedRange(NSRange(location: 0, length: 2))
-            try expect(view.caretLink() == nil && view.link(at: -1) == nil)
+            try expectEqual(view.linkRange(), NSRange(location: 4, length: 4))
+            try expectEqual(view.madeLink(at: 6)?.url.absoluteString, "https://a.com")
+            try expect(FormatBar.actions[FormatBar.linkIndex].on(view), "the link icon is tinted in a link")
+            view.setSelectedRange(NSRange(location: 8, length: 0))
+            try expectEqual(view.linkRange(), NSRange(location: 4, length: 4))
+            view.setSelectedRange(NSRange(location: 5, length: 2))
+            try expectEqual(view.linkRange(), NSRange(location: 4, length: 4))
+            view.setSelectedRange(NSRange(location: 4, length: 8))
+            try expectEqual(view.linkRange(), NSRange(location: 4, length: 8))
+            view.setSelectedRange(NSRange(location: 20, length: 0))
+            try expect(view.linkRange() == nil && view.madeLink(at: 20) == nil, "a detected address is not a link to edit")
+            view.setSelectedRange(NSRange(location: 0, length: 3))
+            try expectEqual(view.linkRange(), NSRange(location: 0, length: 3))
+            try expect(view.link(at: -1) == nil)
+            try expect(RichTextView.address("")?.url == nil && RichTextView.address("") != nil, "empty: unlink")
+            try expect(RichTextView.address("foo bar") == nil && RichTextView.address("a.com")?.url?.absoluteString == "https://a.com")
             try expect(window.makeFirstResponder(nil))
             try expect(view.linkTextAttributes?[.cursor] != nil, "not editing: the pointing hand, a click opens")
-            try expect(LinkBarView.shown(URL(string: "https://x.com/a")!) == "x.com/a" && LinkBarView.shown(URL(string: "daydo-task://7")!) == "DD-7")
         }
 
         test("Markdown lines read as lists, checkboxes, headings and quotes, numbered from 1 in each run") {
@@ -218,15 +213,14 @@ enum RichTextTests {
             view.setSelectedRange(NSRange(location: 0, length: 3))
             view.setLink(URL(string: "https://a.com"), NSRange(location: 0, length: 3))
             try expectEqual(view.markdown, "[one](https://a.com) two*!*")
-            view.toggleLink()
+            view.linkTyped("", NSRange(location: 0, length: 3))
             try expectEqual(view.markdown, "one two*!*")
             let board = NSPasteboard(name: NSPasteboard.Name("DayDoTests-\(UUID().uuidString)"))
             defer { board.releaseGlobally() }
             view.pasteboard = board
             board.clearContents()
             board.setString("https://b.com", forType: .string)
-            view.setSelectedRange(NSRange(location: 0, length: 3))
-            view.toggleLink()
+            view.linkTyped("https://b.com", NSRange(location: 0, length: 3))
             try expectEqual(view.markdown, "[one](https://b.com) two*!*")
             view.setSelectedRange(NSRange(location: 4, length: 3))
             view.paste(nil)
@@ -244,9 +238,17 @@ enum RichTextTests {
             FloatingPanel.presentCard = { card, _, _, _ in presented = card; return nil }
             defer { FloatingPanel.presentCard = present }
             asked.setSelectedRange(NSRange(location: 0, length: 4))
-            asked.toggleLink()
-            try expect(presented != nil, "no address copied: it asks for one")
-            try expect(render(LinkPrompt { _ in }, width: 320, height: 40) != nil)
+            asked.editLink()
+            try expect(presented != nil, "the link icon always asks, never links by itself")
+            try expectEqual(asked.markdown, "word")
+            presented = nil
+            asked.linkTyped("a.com", NSRange(location: 0, length: 4))
+            asked.setSelectedRange(NSRange(location: 2, length: 0))
+            asked.editLink()
+            try expect(presented != nil, "the caret in a link edits that link")
+            asked.linkTyped("", NSRange(location: 0, length: 4))
+            try expectEqual(asked.markdown, "word")
+            try expect(render(LinkPrompt(initial: "a.com", existing: true, apply: { _ in }, open: {}, remove: {}), width: 360, height: 40) != nil)
             asked.linkTyped("example.com/a", NSRange(location: 0, length: 4))
             try expectEqual(asked.markdown, "[word](https://example.com/a)")
             asked.linkTyped("not an address", NSRange(location: 0, length: 4))
@@ -322,26 +324,48 @@ enum RichTextTests {
             try expect(render(CheckMark(on: true), width: 20, height: 20) != nil)
         }
 
-        test("The format bar is built, tints what applies, runs its actions and sits above the selection") {
+        test("The toolbar shows while editing, tints what applies, runs its actions, and clicks on it keep the focus") {
             let view = editor("one two")
-            view.setSelectedRange(NSRange(location: 0, length: 3))
-            view.toggle(.bold)
-            let bar = FormatBar(view: view)
-            try expect(bar.frame.width > 200 && !bar.canBecomeKey && !bar.canBecomeMain)
-            bar.run(1)
-            try expectEqual(view.markdown, "***one*** two")
-            try expectEqual(FormatBar.actions.map { $0.on(view) }, [true, true, false, false, false, false, false, false, false, false])
-            for index in FormatBar.actions.indices { FormatBar.actions[index].run(view) }
-            bar.hide()
+            let state = FormatToolbarState()
+            view.toolbar = state
+            state.view = view
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: .borderless, backing: .buffered, defer: true)
+            let host = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+            window.contentView = host
+            view.enclosingScrollView.map(host.addSubview)
+            try expect(window.makeFirstResponder(view))
             view.updateBar()
-            view.hideBar()
-            try expect(render(FormatBarView(on: FormatBar.actions.map { _ in false }) { _ in }, width: 320, height: 40) != nil)
-            let screen = NSRect(x: 0, y: 0, width: 1000, height: 800)
-            try expectEqual(FormatBar.frame(NSSize(width: 300, height: 30), above: NSRect(x: 100, y: 400, width: 50, height: 16), in: screen),
-                            NSRect(x: 100, y: 422, width: 300, height: 30))
-            try expectEqual(FormatBar.frame(NSSize(width: 300, height: 30), above: NSRect(x: 900, y: 780, width: 50, height: 16), in: screen),
-                            NSRect(x: 700, y: 744, width: 300, height: 30))
-            try expectEqual(FormatBar.frame(NSSize(width: 10, height: 10), above: NSRect(x: 5, y: 5, width: 1, height: 1), in: nil).minY, 12)
+            try expect(state.editing, "shown while editing")
+            view.setSelectedRange(NSRange(location: 0, length: 3))
+            state.run(0)
+            state.run(1)
+            try expectEqual(view.markdown, "***one*** two")
+            try expectEqual(state.on, [true, true, false, false, false, false, false, false, false, false])
+            try expect(state.enabled.allSatisfy { $0 })
+            view.setSelectedRange(NSRange(location: 7, length: 0))
+            try expect(!state.enabled[FormatBar.linkIndex], "nothing to link: the link icon is greyed")
+            let present = FloatingPanel.presentCard
+            var asked = false
+            FloatingPanel.presentCard = { _, _, _, _ in asked = true; return nil }
+            defer { FloatingPanel.presentCard = present }
+            view.setSelectedRange(NSRange(location: 0, length: 3))
+            for index in FormatBar.actions.indices { FormatBar.actions[index].run(view) }
+            try expect(asked, "the link icon opens the link card (swapped: nothing opens)")
+            // A click on the toolbar's own host keeps the text in editing; anywhere else ends it.
+            let bar = ToolbarHostingView(rootView: AnyView(FormatToolbarView(state: state)))
+            bar.frame = NSRect(x: 0, y: 170, width: 300, height: 30)
+            host.addSubview(bar)
+            try expect(!bar.acceptsFirstResponder && bar.acceptsFirstMouse(for: nil))
+            bar.layoutSubtreeIfNeeded()
+            try expect(FocusOut.keepsFocus(window, NSPoint(x: 10, y: 180)) && !FocusOut.keepsFocus(window, NSPoint(x: 350, y: 180)))
+            try expect(!FocusOut.endEditing(in: window, at: NSPoint(x: 10, y: 180)) && window.firstResponder === view)
+            try expect(window.makeFirstResponder(nil))
+            view.updateBar()
+            try expect(!state.editing, "hidden when editing ends")
+            state.view = nil
+            state.run(0)
+            try expect(render(FormatToolbar(state: state), width: 320, height: 40) != nil)
+            try expect(render(TextArea(placeholder: "x", text: .constant("- a")), width: 320, height: 120) != nil)
         }
 
         test("The text area holds Markdown: loads it, reports edits, saves a tick and opens links") {

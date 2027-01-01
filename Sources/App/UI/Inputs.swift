@@ -364,10 +364,12 @@ struct TextArea: View {
     var focusChanged: (Bool) -> Void = { _ in }
     @State private var focused = false
     @Environment(\.openURL) private var openURL
+    @StateObject private var toolbar = FormatToolbarState()
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            TextAreaField(text: $text, autofocus: autofocus, focusRequest: focusRequest, rich: true, openURL: { openURL($0) }) {
+            TextAreaField(text: $text, autofocus: autofocus, focusRequest: focusRequest, rich: true, openURL: { openURL($0) },
+                          toolbar: toolbar) {
                 focused = $0
                 focusChanged($0)
             }
@@ -378,7 +380,11 @@ struct TextArea: View {
         .font(.system(size: 13))
         .frame(height: height)
         .modifier(InputFrame(boxed: true, focused: focused))
+        // While editing, the formatting toolbar sits just above the box, right-aligned, over what is there.
+        .overlay(toolbar.editing ? FormatToolbar(state: toolbar).fixedSize().offset(y: -Self.toolbarLift) : nil, alignment: .topTrailing)
     }
+
+    static let toolbarLift: CGFloat = 34
 }
 
 /// A one-line value (a task title) that wraps as it is typed and grows to fit, in the given font. Return saves and
@@ -434,6 +440,7 @@ struct TextAreaField: NSViewRepresentable {
     /// Formatted text (`RichTextView`), held as Markdown.
     var rich = false
     var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var toolbar: FormatToolbarState?
     let focusChanged: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -455,6 +462,8 @@ struct TextAreaField: NSViewRepresentable {
         view.delegate = context.coordinator
         Self.sync(view, to: text)
         (view as? RichTextView)?.toggled = { [coordinator = context.coordinator] markdown in coordinator.save(markdown) }
+        (view as? RichTextView)?.toolbar = toolbar
+        toolbar?.view = view as? RichTextView
         (view as? RichTextView)?.openLink = { [coordinator = context.coordinator, weak view] url in view.map { coordinator.open(url, from: $0) } }
         if autofocus {
             DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
@@ -579,10 +588,17 @@ extension NSView {
     /// True when this view (or one inside it) is what a click at the event's point would reach. Tracking areas
     /// follow the visible rect, which views drawn on top (the task panel over the list) do not clip.
     func isTopmost(at event: NSEvent) -> Bool {
+        isTopmost(inWindow: event.locationInWindow)
+    }
+
+    func isTopmost(inWindow point: NSPoint) -> Bool {
         guard let content = window?.contentView else { return true }
-        return content.hitTest(event.locationInWindow)?.isDescendant(of: self) ?? false
+        return content.hitTest(point)?.isDescendant(of: self) ?? false
     }
 }
+
+/// A view a click on which leaves the text being edited in editing (a formatting toolbar).
+protocol KeepsTextFocus: NSView {}
 
 /// Ends text editing when the user clicks outside the input being edited, so a click on empty space counts as
 /// leaving it (macOS keeps the focus there otherwise). Installed once for the whole app.
@@ -600,8 +616,17 @@ enum FocusOut {
     /// Takes the focus from the input being edited when `point` (in window coordinates) is outside it.
     @discardableResult
     static func endEditing(in window: NSWindow, at point: NSPoint) -> Bool {
-        guard let input = editingInput(window), !input.bounds.contains(input.convert(point, from: nil)) else { return false }
+        guard let input = editingInput(window), !input.bounds.contains(input.convert(point, from: nil)), !keepsFocus(window, point) else { return false }
         return window.makeFirstResponder(nil)
+    }
+
+    /// A click on a text's own toolbar keeps the text in editing.
+    static func keepsFocus(_ window: NSWindow, _ point: NSPoint) -> Bool {
+        var view = window.contentView?.hitTest(point)
+        while let current = view, !(current is KeepsTextFocus) {
+            view = current.superview
+        }
+        return view != nil
     }
 
     /// The input being edited: a text field (its field editor's owner) or a text area's scroll view.
