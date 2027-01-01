@@ -80,6 +80,14 @@ extension AppModel {
         }
     }
 
+    /// The Groups menu: None (not on the board, which always groups), Project, then every custom field.
+    var groupingItems: [MenuItem] {
+        let none: [MenuItem] = mode == .board ? [] : [.action("None", checked: grouping == .none) { self.setGrouping(.none) }]
+        return none + [.action("Project", checked: grouping == .project) { self.setGrouping(.project) }]
+            + (fields.isEmpty ? [] : [.divider])
+            + fields.map { field in .action(field.name, checked: grouping == .field(field.name)) { self.setGrouping(.field(field.name)) } }
+    }
+
     func setGrouping(_ grouping: Grouping) {
         state.grouping = grouping.key
     }

@@ -933,6 +933,16 @@ enum ModelTests {
             }
         }
 
+        test("The board's Groups menu has no None") {
+            try UITests.withModel { model, _ in
+                func titles() -> [String] { model.groupingItems.compactMap { if case .action(let t, _, _) = $0 { return t } else { return nil } } }
+                model.mode = .list
+                try expect(titles().first == "None")
+                model.mode = .board
+                try expect(!titles().contains("None") && titles().first == "Project")
+            }
+        }
+
         test("Fields used in chosen projects: columns, cells, chips and the shown value") {
             try UITests.withModel { model, ids in
                 model.saveField(original: nil, name: "Price", type: .number, options: [], colors: [], prefix: "£",

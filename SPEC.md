@@ -167,7 +167,7 @@ While a filter, sort or grouping is in effect its button becomes a tinted pill w
 | --- | --- | --- | --- |
 | Filter | Filter | Filter: 2 × | Popover (below) |
 | Sort | Sort | Sort: Due date ↑ × | Manual; Start date, Due date, Created on, Last modified on, Completed on, Name, Project; every custom field |
-| Group | Group | Groups: Status × | None, Project, every custom field (✓ on the current) |
+| Group | Group | Groups: Status × | None (not on the board, which always groups), Project, every custom field (✓ on the current) |
 | Options | Options | – | Board: “Show on cards” field toggles. Workload: colour-by and completed tasks |
 
 The board always groups, so its Group pill has no ×. Choosing the same sort again reverses its direction.

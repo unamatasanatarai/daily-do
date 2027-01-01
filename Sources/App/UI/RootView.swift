@@ -319,14 +319,7 @@ struct GroupsButton: View {
     var body: some View {
         let grouped = model.grouping != .none
         ClearablePill(active: grouped, clearHelp: "Stop grouping", clear: model.canClearGrouping ? { model.setGrouping(.none) } : nil) {
-                DropMenu(items: {
-                    [.action("None", checked: !grouped) { model.setGrouping(.none) },
-                     .action("Project", checked: model.grouping == .project) { model.setGrouping(.project) }]
-                        + (model.fields.isEmpty ? [] : [.divider])
-                        + model.fields.map { field in
-                            .action(field.name, checked: model.grouping == .field(field.name)) { model.setGrouping(.field(field.name)) }
-                        }
-                }) {
+                DropMenu(items: { model.groupingItems }) {
                     ToolLabel(title: grouped ? "Groups: \(model.groupingTitle)" : "Group", icon: "rectangle.grid.1x2")
                 }
                 .help("Group")
