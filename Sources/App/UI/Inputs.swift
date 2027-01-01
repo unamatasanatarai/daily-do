@@ -687,8 +687,6 @@ struct InlineText: View {
     var struck = false
     /// When given, a click runs it (opens the task) and only a double click edits.
     var open: (() -> Void)?
-    /// Each change above 0 starts editing (a keyboard shortcut).
-    var focusRequest = 0
     let commit: (String) -> Void
     @State private var editing = false
     @State private var text = ""
@@ -710,7 +708,6 @@ struct InlineText: View {
             }
         }
         .font(font)
-        .onChange(of: focusRequest) { if $0 > 0 { start() } }
     }
 
     func start() {

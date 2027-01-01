@@ -350,14 +350,12 @@ struct FieldsTable: View {
     var body: some View {
         VStack(spacing: 0) {
             FieldsTableRow(icon: "clock", name: "Estimate") {
-                InlineText(value: task.estimateHours.map(Format.hours) ?? "", placeholder: "–", focusRequest: model.editRequest(.estimate)) {
-                    model.setEstimate(task.id, $0)
-                }
+                InlineText(value: task.estimateHours.map(Format.hours) ?? "", placeholder: "–") { model.setEstimate(task.id, $0) }
             }
-            FieldsTableRow(icon: "flag", name: "Priority") { PriorityCell(task: task, openRequest: model.editRequest(.priority)) }
+            FieldsTableRow(icon: "flag", name: "Priority") { PriorityCell(task: task) }
             ForEach(model.fields, id: \.name) { field in
                 FieldsTableRow(icon: FieldSheet.typeIcons[field.type] ?? "circle", name: field.name) {
-                    FieldCell(task: task, field: field, openRequest: model.editRequest(.field(field.name)))
+                    FieldCell(task: task, field: field)
                 }
             }
         }

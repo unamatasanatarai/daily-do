@@ -692,16 +692,13 @@ One key each, no modifiers; they work only while no text is being edited and no 
 | ⌫ | Delete, after confirming | yes |
 | e | Rename: focuses the panel’s title | yes |
 | d | Opens the panel’s due date | yes |
-| h | Edits the panel’s estimate | yes |
-| p | Opens the panel’s priority | yes |
-| s | Opens the Status field (a select field named Status, else the first select field) | yes |
 | g | Opens the panel’s project menu under it | yes |
 | m | Focuses the comment box | yes |
 | y | Copies the task ID | yes |
 | t | Workload only: scroll to today | – |
 | ? | Opens Settings › Shortcuts | – |
 
-Keys that edit open the editor in the task panel (shown for the selected task in every view); each press opens it again.
+Keys that edit open the editor in the task panel (shown for the selected task in every view); each press opens it again. Custom fields (Status among them) have no shortcuts.
 
 ### 10.3 Mouse
 

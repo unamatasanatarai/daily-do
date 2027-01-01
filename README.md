@@ -59,18 +59,16 @@ created, modified, completed, name, estimate, priority, project or any field; cl
 are remembered per project and view. *Search* (press /) sits left of Filter: as you type, every view narrows to the tasks whose title contains it (case and accents ignored), and sections without a match step aside; Return keeps it, Esc or × clears it. Changes made by your AI assistant appear within a second.
 
 Single keys work while you are not typing, and each one can be changed (or removed) in **Settings › Shortcuts**.
-Keys that open an editor act on the selected task, in its list row's panel.
+Keys that open an editor act on the selected task, in its panel. Custom fields have no shortcuts.
 
 | Key | Action | | Key | Action |
 |---|---|---|---|---|
 | c | New task | | d | Due date |
-| / | Search task titles | | h | Estimate (hours) |
-| j / k | Next / previous task | | p | Priority |
-| x | Complete or reopen | | s | Status (or the first select field) |
-| Delete | Delete (asks first) | | g | Project |
-| e | Rename | | m | Comment |
-| y | Copy task ID | | t | Workload: go to today |
-| ? | Show the shortcuts | | | |
+| / | Search task titles | | g | Project |
+| j / k | Next / previous task | | m | Comment |
+| x | Complete or reopen | | y | Copy task ID |
+| Delete | Delete (asks first) | | t | Workload: go to today |
+| e | Rename | | ? | Show the shortcuts |
 
 The fixed keys:
 

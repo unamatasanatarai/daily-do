@@ -119,18 +119,16 @@ extension AppModel {
 /// The single-key shortcuts: each works while no text is being edited, and each key can be changed in
 /// Settings › Shortcuts. The defaults follow Jira and Gmail (j/k to walk, c to create, / to search, ? for help).
 enum ShortcutAction: String, CaseIterable, Codable {
-    case newTask, search, next, previous, complete, delete, rename, dueDate, estimate, priority, status, project, comment, copyID,
-         today, help
+    case newTask, search, next, previous, complete, delete, rename, dueDate, project, comment, copyID, today, help
 
     static let defaults: [ShortcutAction: String] = [
         .newTask: "c", .search: "/", .next: "j", .previous: "k", .complete: "x", .delete: "⌫", .rename: "e", .dueDate: "d",
-        .estimate: "h", .priority: "p", .status: "s", .project: "g", .comment: "m", .copyID: "y", .today: "t", .help: "?"
+        .project: "g", .comment: "m", .copyID: "y", .today: "t", .help: "?"
     ]
 
     static let titles: [ShortcutAction: String] = [
         .newTask: "New task", .search: "Search", .next: "Next task", .previous: "Previous task", .complete: "Complete or reopen",
-        .delete: "Delete (asks first)", .rename: "Rename", .dueDate: "Due date", .estimate: "Estimate", .priority: "Priority",
-        .status: "Status", .project: "Project", .comment: "Comment", .copyID: "Copy task ID", .today: "Workload: go to today",
+        .delete: "Delete (asks first)", .rename: "Rename", .dueDate: "Due date", .project: "Project", .comment: "Comment", .copyID: "Copy task ID", .today: "Workload: go to today",
         .help: "Show these shortcuts"
     ]
 
@@ -148,7 +146,7 @@ enum ShortcutAction: String, CaseIterable, Codable {
 /// twice opens it twice.
 struct PanelEdit: Equatable {
     enum Kind: Equatable {
-        case title, due, estimate, priority, field(String), project, comment
+        case title, due, project, comment
     }
 
     let kind: Kind
@@ -168,9 +166,6 @@ extension AppModel {
         .delete: { model in model.withSelection { model.pendingDeleteID = $0 } },
         .rename: { $0.requestPanelEdit(.title) },
         .dueDate: { $0.requestPanelEdit(.due) },
-        .estimate: { $0.requestPanelEdit(.estimate) },
-        .priority: { $0.requestPanelEdit(.priority) },
-        .status: { model in model.statusField.map { model.requestPanelEdit(.field($0)) } ?? false },
         .project: { $0.requestPanelEdit(.project) },
         .comment: { $0.requestPanelEdit(.comment) },
         .copyID: { model in model.withSelection { model.copyID($0) } },
@@ -255,11 +250,6 @@ extension AppModel {
     /// The request an editor listens to: changes each time its shortcut is pressed, 0 otherwise.
     func editRequest(_ kind: PanelEdit.Kind) -> Int {
         panelEdit.map { $0.kind == kind ? $0.serial : 0 } ?? 0
-    }
-
-    /// "Status" when it is a select field, otherwise the first select field.
-    var statusField: String? {
-        (fields.first { $0.name == "Status" && $0.type == .select } ?? fields.first { $0.type == .select })?.name
     }
 
     func goToToday() -> Bool {
