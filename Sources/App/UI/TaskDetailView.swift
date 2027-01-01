@@ -14,7 +14,7 @@ struct TaskDetailView: View {
                 // Lazy: a part is made only once scrolled into view (comments and activity usually start below).
                 LazyVStack(alignment: .leading, spacing: 18) {
                     DetailTitle(task: task)
-                    DetailProperties(task: task)
+                    DetailProperties(task: task).zIndex(1)
                     DescriptionEditor(task: task)
                     ActivityFeed(task: task)
                 }
@@ -114,7 +114,8 @@ struct DetailProperties: View {
                     }
                 }
             }
-            PropertyRow(label: "Dependencies") { DependencyList(task: task) }
+            // Above the rows after it: the task search's results float over them.
+            PropertyRow(label: "Dependencies") { DependencyList(task: task) }.zIndex(1)
             PropertyRow(label: "Projects") { ProjectPicker(task: task) }
             PropertyRow(label: "Fields") { FieldsTable(task: task) }
         }
@@ -140,7 +141,8 @@ struct PropertyRow<Content: View>: View {
 
 /// One row per dependency, each editable in place, then "Add dependency". Adding opens in place:
 /// "⌛ Blocked by ˅" (the default; the menu switches to Blocking) beside a focused "Find a task" input, with
-/// the matching tasks listed under it. Return takes the first match, Escape or × cancels.
+/// the matching tasks in a card floating under it, over what follows. Return takes the first match, Escape or ×
+/// cancels.
 struct DependencyList: View {
     @EnvironmentObject var model: AppModel
     let task: TaskItem
@@ -161,7 +163,9 @@ struct DependencyList: View {
                               cancel: close)
                     IconButton(symbol: "xmark", help: "Cancel") { close() }
                 }
-                DependencyResults(candidates: candidates, choose: choose)
+                .overlay(DependencyResults(candidates: candidates, choose: choose)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .offset(y: Self.resultsOffset), alignment: .top)
             } else {
                 Button { blockedBy = true; adding = true } label: {
                     Label("Add dependency", systemImage: "plus").foregroundColor(Theme.inkSoft)
@@ -171,6 +175,9 @@ struct DependencyList: View {
             }
         }
     }
+
+    /// Under the search field: its height and a gap.
+    static let resultsOffset: CGFloat = 38
 
     func choose(_ other: Int64) {
         model.addDependency(task.id, other, blockedBy: blockedBy)

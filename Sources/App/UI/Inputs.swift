@@ -455,6 +455,7 @@ struct TextAreaField: NSViewRepresentable {
         view.delegate = context.coordinator
         Self.sync(view, to: text)
         (view as? RichTextView)?.toggled = { [coordinator = context.coordinator] markdown in coordinator.save(markdown) }
+        (view as? RichTextView)?.openLink = { [coordinator = context.coordinator, weak view] url in view.map { coordinator.open(url, from: $0) } }
         if autofocus {
             DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
         }
@@ -531,10 +532,14 @@ struct TextAreaField: NSViewRepresentable {
 
         func textView(_ view: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
             guard let url = link as? URL else { return false }
-            // Save first: a task link changes the task on screen, and the text belongs to this one.
+            open(url, from: view)
+            return true
+        }
+
+        /// Saves first: a task link changes the task on screen, and the text belongs to this one.
+        func open(_ url: URL, from view: NSTextView) {
             view.window?.makeFirstResponder(nil)
             openURL(url)
-            return true
         }
 
         /// Line breaks as single spaces (a pasted list in a one-line input).

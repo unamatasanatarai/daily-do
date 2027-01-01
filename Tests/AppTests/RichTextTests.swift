@@ -29,6 +29,42 @@ enum RichTextTests {
             try expectEqual(links, NSUnderlineStyle.single.rawValue)
         }
 
+        test("While editing, a click in a link edits it, ⌘-click opens it, and the link bar opens or removes it") {
+            let view = editor("see [site](https://a.com) and https://b.com")
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: .borderless, backing: .buffered, defer: true)
+            window.contentView = view.enclosingScrollView
+            let bars = RichTextView.presentBar
+            var shown: NSRect?
+            RichTextView.presentBar = { _, rect, _ in shown = rect }
+            defer { RichTextView.presentBar = bars }
+            try expect(window.makeFirstResponder(view))
+            try expect(view.linkTextAttributes?[.cursor] == nil, "no pointing hand over links while editing")
+            try expect(view.linkTextAttributes?[.underlineStyle] != nil)
+            view.clicked(onLink: URL(string: "https://a.com")!, at: 5)
+            try expect(view.selectedRange().length == 0, "the click puts the caret, it does not open")
+            view.setSelectedRange(NSRange(location: 6, length: 0))
+            try expect(view.caretLink()?.url.absoluteString == "https://a.com" && view.caretLink()?.made == true)
+            try expect(shown != nil, "the link bar shows over the link")
+            try expectEqual(view.barRange(), NSRange(location: 4, length: 4))
+            var opened: URL?
+            view.openLink = { opened = $0 }
+            let bar = FormatBar(view: view)
+            let link = view.caretLink()!
+            let linkBar = FormatBar.linkBar(link, view)
+            linkBar.open()
+            try expectEqual(opened?.absoluteString, "https://a.com")
+            try expect(render(linkBar, width: 340, height: 40) != nil && bar.frame.width > 40)
+            linkBar.remove()
+            try expectEqual(view.markdown, "see site and https://b.com")
+            view.setSelectedRange(NSRange(location: 14, length: 0))
+            try expect(view.caretLink()?.made == false, "a detected address is not the user's to remove")
+            view.setSelectedRange(NSRange(location: 0, length: 2))
+            try expect(view.caretLink() == nil && view.link(at: -1) == nil)
+            try expect(window.makeFirstResponder(nil))
+            try expect(view.linkTextAttributes?[.cursor] != nil, "not editing: the pointing hand, a click opens")
+            try expect(LinkBarView.shown(URL(string: "https://x.com/a")!) == "x.com/a" && LinkBarView.shown(URL(string: "daydo-task://7")!) == "DD-7")
+        }
+
         test("Markdown lines read as lists, checkboxes, headings and quotes, numbered from 1 in each run") {
             try expect(Markdown.line("- a") == (.bullet, "a") && Markdown.line("* a").block == .bullet && Markdown.line("+ a").block == .bullet)
             try expect(Markdown.line("- [ ] a") == (.check, "a") && Markdown.line("- [x] a") == (.checked, "a") && Markdown.line("- [X] a").block == .checked)

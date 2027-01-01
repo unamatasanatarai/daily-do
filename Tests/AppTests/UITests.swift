@@ -45,7 +45,7 @@ enum UITests {
                 .compactMap { Range($0.range(at: 1), in: sources).map { String(sources[$0]) } }
             let tables = Array(AppModel.sortIcons.values) + WorkloadZoom.allCases.map(\.icon) + ViewMode.allCases.map(\.icon)
                 + FieldType.allCases.map(\.icon) + ["project", "none", "field:Status"].map(WorkloadOptions.colorByIcon)
-                + [DirectionMenu.icon(blockedBy: true), DirectionMenu.icon(blockedBy: false)] + FormatBar.actions.map(\.icon)
+                + [DirectionMenu.icon(blockedBy: true), DirectionMenu.icon(blockedBy: false)] + FormatBar.actions.map(\.icon) + ["arrow.up.right.square"]
             try expect(literals.count > 15, "the sources were read")
             let missing = Set(literals + tables).filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
             try expectEqual(missing.sorted(), [])

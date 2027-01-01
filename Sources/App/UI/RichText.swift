@@ -377,6 +377,13 @@ enum RichStyle {
         return result
     }
 
+    /// Underlined, so what a click opens is plain to see; the pointing hand only while a click opens it (not editing).
+    static func linkAttributes(editing: Bool) -> [NSAttributedString.Key: Any] {
+        var result: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor(Theme.accentInk), .underlineStyle: NSUnderlineStyle.single.rawValue]
+        result[.cursor] = editing ? nil : NSCursor.pointingHand
+        return result
+    }
+
     static func attributes(for old: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
         attributes(Markdown.Block(rawValue: old[.block] as? String ?? "") ?? .body, InlineStyle(rawValue: old[.inlineStyle] as? Int ?? 0),
                    link: old[.link], auto: old[.autoLink] != nil)
@@ -538,6 +545,8 @@ final class MarkerLayoutManager: NSLayoutManager {
 final class RichTextView: NSTextView {
     /// A checkbox ticked while the text is not being edited: the new Markdown, to save.
     var toggled: (String) -> Void = { _ in }
+    /// Opens a link (from the link bar); set by the text area.
+    var openLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// The block of an empty last line, which has no character to carry it.
     private(set) var trailingBlock: Markdown.Block?
     private var loaded: String?
@@ -559,9 +568,7 @@ final class RichTextView: NSTextView {
         view.autoresizingMask = [.width]
         view.textContainer?.widthTracksTextView = true
         view.importsGraphics = false
-        // Underlined, so what a click opens is plain to see.
-        view.linkTextAttributes = [.foregroundColor: NSColor(Theme.accentInk), .underlineStyle: NSUnderlineStyle.single.rawValue,
-                                   .cursor: NSCursor.pointingHand]
+        view.linkTextAttributes = RichStyle.linkAttributes(editing: false)
         let scroll = NSScrollView()
         scroll.documentView = view
         return scroll
@@ -858,19 +865,57 @@ final class RichTextView: NSTextView {
         }
     }
 
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        linkTextAttributes = RichStyle.linkAttributes(editing: became)
+        return became
+    }
+
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
+        linkTextAttributes = RichStyle.linkAttributes(editing: !resigned)
         hideBar()
         return resigned
     }
 
-    /// Shows the bar above selected text while editing; hides it otherwise.
+    // MARK: Links while editing
+
+    /// While editing, a click in a link puts the caret there so its text can be edited; ⌘-click opens it.
+    override func clicked(onLink link: Any, at charIndex: Int) {
+        guard window?.firstResponder === self, !NSEvent.modifierFlags.contains(.command) else {
+            return super.clicked(onLink: link, at: charIndex)
+        }
+        let point = convert(window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
+        setSelectedRange(NSRange(location: characterIndexForInsertion(at: point), length: 0))
+    }
+
+    /// The link at a character, with its whole range and whether the user made it (not a detected address).
+    func link(at index: Int) -> (url: URL, range: NSRange, made: Bool)? {
+        guard index >= 0, index < storage.length else { return nil }
+        var range = NSRange()
+        let url = storage.attribute(.link, at: index, longestEffectiveRange: &range, in: NSRange(location: 0, length: storage.length)) as? URL
+        return url.map { ($0, range, storage.attribute(.autoLink, at: index, effectiveRange: nil) == nil) }
+    }
+
+    /// The link the caret is in (or just after), with nothing selected.
+    func caretLink() -> (url: URL, range: NSRange, made: Bool)? {
+        let caret = selectedRange()
+        guard caret.length == 0 else { return nil }
+        return link(at: caret.location) ?? link(at: caret.location - 1)
+    }
+
+    /// Shows the bar while editing: the format icons above selected text, or the link bar above the link the caret
+    /// is in; hides it otherwise.
     func updateBar() {
-        guard selectedRange().length > 0, let window = window, window.firstResponder === self else { return hideBar() }
+        guard let range = barRange(), let window = window, window.firstResponder === self else { return hideBar() }
         let bar = self.bar ?? FormatBar(view: self)
         self.bar = bar
         bar.refresh()
-        Self.presentBar(bar, firstRect(forCharacterRange: selectedRange(), actualRange: nil), window)
+        Self.presentBar(bar, firstRect(forCharacterRange: range, actualRange: nil), window)
+    }
+
+    func barRange() -> NSRange? {
+        selectedRange().length > 0 ? selectedRange() : caretLink()?.range
     }
 
     func hideBar() {
@@ -920,11 +965,17 @@ final class FormatBar: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    /// Redraws the icons, the ones that apply to the selection tinted.
+    /// Redraws the icons, the ones that apply to the selection tinted; with the caret in a link, the link bar.
     func refresh() {
         guard let view = view else { return }
-        host.rootView = AnyView(FormatBarView(on: Self.actions.map { $0.on(view) }) { [weak self] in self?.run($0) })
+        let formats = AnyView(FormatBarView(on: Self.actions.map { $0.on(view) }) { [weak self] in self?.run($0) })
+        host.rootView = view.caretLink().map { link in AnyView(Self.linkBar(link, view)) } ?? formats
         setContentSize(host.fittingSize)
+    }
+
+    static func linkBar(_ link: (url: URL, range: NSRange, made: Bool), _ view: RichTextView) -> LinkBarView {
+        LinkBarView(url: link.url, removable: link.made, open: { [weak view] in view?.openLink(link.url) },
+                    remove: { [weak view] in view?.setLink(nil, link.range) })
     }
 
     func run(_ index: Int) {
@@ -956,6 +1007,49 @@ final class FormatBar: NSPanel {
         orderOut(nil)
         monitor.map(NSEvent.removeMonitor)
         monitor = nil
+    }
+}
+
+/// Over the link the caret is in while editing: its address (a click opens it, like ⌘-click) and, for a link
+/// the user made, × to remove it.
+struct LinkBarView: View {
+    let url: URL
+    let removable: Bool
+    let open: () -> Void
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button(action: open) {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.right.square").font(.system(size: 12))
+                    Text(Self.shown(url)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 260, alignment: .leading)
+                }
+                .font(.system(size: 12.5))
+                .foregroundColor(Theme.accentInk)
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ClickableButtonStyle())
+            .help("Open  ⌘-click")
+            if removable {
+                Rectangle().fill(Theme.border).frame(width: 1, height: 16).padding(.horizontal, 2)
+                Button(action: remove) { Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).frame(width: 24, height: 24) }
+                    .buttonStyle(ClickableButtonStyle())
+                    .foregroundColor(Theme.inkSoft)
+                    .help("Remove link")
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
+        .fixedSize()
+    }
+
+    /// The address without its scheme; a task link as its ID.
+    static func shown(_ url: URL) -> String {
+        TaskLinks.task(in: url).map(TaskID.format) ?? url.absoluteString.replacingOccurrences(of: "^(https?://|mailto:)", with: "", options: .regularExpression)
     }
 }
 
