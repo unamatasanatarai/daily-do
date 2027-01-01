@@ -61,7 +61,7 @@ enum Tools {
 
     static let taskProps: [String: Any] = [
         "title": prop("string", "Short title"),
-        "description": prop("string", "Longer text"),
+        "description": prop("string", "Longer text, Markdown: one paragraph per line; - lists, 1. numbered, - [ ] / - [x] checkboxes, # headings, > quotes, **bold**, *italic*, ~~strike~~, `code`, [links](url)"),
         "completed": prop("boolean", "Whether the task is done; independent of the Status field"),
         "project": prop(["string", "null"], "Project name; created when new. null removes the project"),
         "start_date": prop(["string", "null"], "First day of a due date range (YYYY-MM-DD); needs due_date. null clears"),
@@ -159,7 +159,7 @@ enum Tools {
 
     static let organizingTools: [Tool] = [
         Tool(name: "add_comment", description: "Add a comment to a task.",
-             properties: ["id": idProp, "body": prop("string", "The comment"), "author": prop("string", "Who wrote it; default ai")],
+             properties: ["id": idProp, "body": prop("string", "The comment, Markdown like a description"), "author": prop("string", "Who wrote it; default ai")],
              required: ["id", "body"], primary: "id") { store, args in
             let author = try args.string("author") ?? args.author
             let comment = try store.addComment(to: try args.requiredTaskID("id"), body: try args.requiredString("body"), author: author)

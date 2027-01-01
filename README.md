@@ -48,7 +48,8 @@ right-click it to group, sort or hide. Rows sit in collapsible sections
   dependencies (each row's "Blocked by ˅ / Blocking ˅" flips its direction and its task chip swaps the task; loops
   are refused and leave the old dependency in place), project, the fields table, description, and Comments or All
   activity (every change, by you, the AI or the CLI) with a comment box (⌘Return posts). Task IDs there link to
-  their task.
+  their task. The description and comments are formatted as you type (stored as Markdown): ⌘B ⌘I ⌘U ⌘E ⌘K, "- ",
+  "1. ", "[] ", "# " and "> " at a line's start, a click ticks a checkbox, and selecting text shows a bar of icons.
 
 Board cards show the fields ticked in *Options*; the list picks its columns with "+".
 Dates are always shown and typed as DD.MM.YYYY. Filter, Sort and Group are in every view; when one is on it shows
@@ -91,7 +92,7 @@ The fixed keys:
 | Property | Notes |
 |---|---|
 | ID | `DD-12`. Everywhere also accepts `12` or `dd-12` |
-| Title, description | |
+| Title, description | The description is Markdown (lists, checkboxes, headings, quotes, bold, italic, strike, code, links) |
 | Completed | Open or complete, like Asana. **Not** tied to Status |
 | Project | One per task; created on first use |
 | Due date | One `due_date`, or a range from `start_date` to `due_date` |

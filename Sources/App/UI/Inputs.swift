@@ -352,7 +352,8 @@ struct TextInput: View {
     }
 }
 
-/// A multi-line text input in the same frame as `TextInput`, with a grey placeholder.
+/// A multi-line formatted text input (Markdown, see `RichTextView`) in the same frame as `TextInput`, with a grey
+/// placeholder.
 struct TextArea: View {
     let placeholder: String
     @Binding var text: String
@@ -362,10 +363,14 @@ struct TextArea: View {
     var focusRequest = 0
     var focusChanged: (Bool) -> Void = { _ in }
     @State private var focused = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            TextAreaField(text: $text, autofocus: autofocus, focusRequest: focusRequest) { focused = $0; focusChanged($0) }
+            TextAreaField(text: $text, autofocus: autofocus, focusRequest: focusRequest, rich: true, openURL: { openURL($0) }) {
+                focused = $0
+                focusChanged($0)
+            }
             if text.isEmpty {
                 Text(placeholder).foregroundColor(Theme.inkFaint).allowsHitTesting(false)
             }
@@ -426,10 +431,14 @@ struct TextAreaField: NSViewRepresentable {
     /// Return submits instead of starting a new line, and pasted line breaks become spaces.
     var singleLine = false
     var submit: () -> Void = {}
+    /// Formatted text (`RichTextView`), held as Markdown.
+    var rich = false
+    var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     let focusChanged: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator {
         let coordinator = Coordinator(text: $text, focusChanged: focusChanged)
+        coordinator.openURL = openURL
         coordinator.singleLine = singleLine
         coordinator.submit = submit
         coordinator.focusRequest = focusRequest
@@ -437,14 +446,15 @@ struct TextAreaField: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
+        let scroll = rich ? RichTextView.scrollable() : NSTextView.scrollableTextView()
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.autohidesScrollers = true
         scroll.hasVerticalScroller = !singleLine
         let view = Self.textView(of: scroll, font: font)
         view.delegate = context.coordinator
-        view.string = text
+        Self.sync(view, to: text)
+        (view as? RichTextView)?.toggled = { [coordinator = context.coordinator] markdown in coordinator.save(markdown) }
         if autofocus {
             DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
         }
@@ -455,6 +465,7 @@ struct TextAreaField: NSViewRepresentable {
         context.coordinator.text = $text
         context.coordinator.focusChanged = focusChanged
         context.coordinator.submit = submit
+        context.coordinator.openURL = openURL
         let view = Self.textView(of: scroll, font: font)
         Self.sync(view, to: text)
         if focusRequest > 0, focusRequest != context.coordinator.focusRequest {
@@ -467,10 +478,13 @@ struct TextAreaField: NSViewRepresentable {
     static func textView(of scroll: NSScrollView, font: NSFont = .systemFont(ofSize: 13)) -> NSTextView {
         let view = scroll.documentView as! NSTextView
         view.drawsBackground = false
-        view.isRichText = false
+        view.isRichText = view is RichTextView
         view.allowsUndo = true
-        view.font = font
-        view.textColor = NSColor(Theme.ink)
+        if !view.isRichText {
+            // The formatted view sets its own fonts and colours.
+            view.font = font
+            view.textColor = NSColor(Theme.ink)
+        }
         view.insertionPointColor = NSColor(Theme.ink)
         view.selectedTextAttributes = [.backgroundColor: NSColor(Theme.accentSoft)]
         view.textContainerInset = .zero
@@ -480,7 +494,9 @@ struct TextAreaField: NSViewRepresentable {
 
     /// Puts outside changes into the view without disturbing the text being typed.
     static func sync(_ view: NSTextView, to text: String) {
-        if view.string != text {
+        if let rich = view as? RichTextView {
+            rich.load(text)
+        } else if view.string != text {
             view.string = text
         }
     }
@@ -490,6 +506,7 @@ struct TextAreaField: NSViewRepresentable {
         var focusChanged: (Bool) -> Void
         var singleLine = false
         var submit: () -> Void = {}
+        var openURL: (URL) -> Void = { _ in }
         /// The last focus request acted on.
         var focusRequest = 0
 
@@ -503,7 +520,21 @@ struct TextAreaField: NSViewRepresentable {
             if singleLine, view.string.rangeOfCharacter(from: .newlines) != nil {
                 view.string = Self.oneLine(view.string)
             }
-            text.wrappedValue = view.string
+            text.wrappedValue = (view as? RichTextView)?.currentMarkdown ?? view.string
+        }
+
+        /// A checkbox ticked outside editing: the text changes and is saved as if the input was left.
+        func save(_ markdown: String) {
+            text.wrappedValue = markdown
+            focusChanged(false)
+        }
+
+        func textView(_ view: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
+            guard let url = link as? URL else { return false }
+            // Save first: a task link changes the task on screen, and the text belongs to this one.
+            view.window?.makeFirstResponder(nil)
+            openURL(url)
+            return true
         }
 
         /// Line breaks as single spaces (a pasted list in a one-line input).
@@ -527,7 +558,7 @@ struct TextAreaField: NSViewRepresentable {
                 return true
             }
             guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-            view.string = original
+            TextAreaField.sync(view, to: original)
             text.wrappedValue = original
             view.window?.makeFirstResponder(nil)
             return true

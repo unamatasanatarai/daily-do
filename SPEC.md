@@ -47,7 +47,7 @@ All data lives in one SQLite file shared by the app, the CLI and the MCP server:
 | --- | --- | --- |
 | ID | integer | Shown as `DD-<number>`. Parsing accepts `DD-12`, `dd-12`, `DD-012`, `#12` or `12`. |
 | Title | text | Required. One line: line breaks become spaces, ends trimmed. |
-| Description | text | Plain text, may be empty. |
+| Description | text | Markdown, one paragraph per line, may be empty (see 7.5). |
 | Completed | yes/no | Separate from Status. `completed_at` is set when completed. |
 | Project | one project or none | Naming a project that does not exist creates it. |
 | Start date | YYYY-MM-DD | Only for a range; needs a due date and may not be after it. |
@@ -466,7 +466,7 @@ In order, 20 pt side padding:
    - **Dependencies:** see 7.3.
    - **Projects:** a colour square and the project name with a menu (No project, then every project with ✓); “+ Add to projects” when none.
    - **Fields:** a bordered two-column table: every custom field the task’s project uses, each with its type icon and name, and its value edited as in the list (section 4.3). Empty values show “–”.
-3. **Description:** a “Description” heading (13 pt semibold), then a text area (90 pt) with the placeholder “What is this task about?”. It shows a border while focused and saves when it loses focus or another task is picked. Plain text; URLs are clickable.
+3. **Description:** a “Description” heading (13 pt semibold), then a text area (90 pt) with the placeholder “What is this task about?”. It shows a border while focused and saves when it loses focus or another task is picked. Formatted as it is typed (7.5); URLs and task IDs are clickable.
 4. **Activity feed:** see 7.4.
 5. **Comment composer:** pinned to the panel’s bottom, see 7.4.
 
@@ -479,15 +479,28 @@ In order, 20 pt side padding:
 ### 7.4 Activity and comments
 
 - **Tabs:** Comments | All activity on the left; on the right a Newest/Oldest toggle (newest first by default). A hairline under them. Empty: “No comments yet.” / “No activity yet.”
-- **Comment:** a soft rounded card with the time over the text (13 pt). An agent’s comment carries a small “AI” or “CLI” tag (10.5 pt semibold); the user’s own has none. Right-click: Edit comment, Delete comment. Editing shows a text area with “Click away to save · Esc to cancel”.
+- **Comment:** a soft rounded card with the time over the text (13 pt), formatted like the description (7.5); a click on a checkbox ticks it and saves the comment. An agent’s comment carries a small “AI” or “CLI” tag (10.5 pt semibold); the user’s own has none. Right-click: Edit comment, Delete comment. Editing shows a text area with “Click away to save · Esc to cancel”.
 - **Activity line:** one grey line (12 pt), “You changed Status to Done”, then “· 4h ago” (11 pt, lighter).
 - **Times:** Just now; 5m ago; 4h ago; 3d ago; DD.MM.YYYY after 7 days.
 - Task IDs (“DD-2”) in comments and activity are links that open that task.
 - **Composer:** “Add a comment” in a text area (18 pt tall, 64 pt while focused or filled). A “Comment” button appears while focused, disabled when empty. ⌘Return or Comment posts. Leaving does not post.
 
+
+### 7.5 Formatted text
+
+The description and comments are stored as Markdown, so the CLI, agents and search read plain text, and shown formatted in the same way when editing and when reading.
+
+- **Lines:** each line is a paragraph. A line may start with `- ` (bullet), `1. ` (numbered, counted from 1 in each run), `- [ ] ` / `- [x] ` (checkbox), `# ` / `## ` (headings, 17 and 15 pt semibold) or `> ` (quote: grey, with a 3 pt bar). Lists, checkboxes and quotes are indented 22 pt with their marker drawn in the indent; a ticked item is grey and struck through.
+- **Inline:** `**bold**`, `*italic*`, `~~strikethrough~~`, `` `code` `` (monospaced on a grey tint) and `[text](url)`. A link’s formatting is written outside its brackets. Web and mail addresses and task IDs become links by themselves and are stored as typed.
+- **Keys:** ⌘B bold, ⌘I italic, ⌘U strikethrough, ⌘E code, ⌘K link the selection to the copied address (or to itself when it is one), or remove its link. Pasting an address over selected text links it; pasted Markdown comes in formatted.
+- **Typing:** `- `, `* `, `1. `, `[] `, `# `, `## ` and `> ` at a line’s start turn it into that block. Return continues a list (an open checkbox after a ticked one, plain text after a heading); Return on an empty item, or Backspace at the start of an item, makes the line plain.
+- **Checkboxes:** a click on one ticks or unticks it, also when not editing; that saves at once.
+- **Format bar:** selecting text while editing shows a white bar of icons 6 pt above the selection (below when there is no room): bold, italic, strikethrough, code, link | heading, bulleted list, numbered list, checklist, quote. The ones that apply to the whole selection are tinted. It never takes the keys, moves with the window and hides on a scroll.
+- Plain text from before stays as it was; a line that merely looks like a marker is written with a backslash (`\- `) once edited.
+
 ## 8. Inputs and controls
 
-Every control in the app comes from one shared set of components (`Inputs.swift`, `Components.swift`, `Menus.swift`); no view uses a raw system menu, context menu, alert, picker, text field or text editor. All of them behave the same way. Only the macOS menu bar (Daily Do!, Edit, Task, View, Window) and the menu bar item’s menu stay native.
+Every control in the app comes from one shared set of components (`Inputs.swift`, `Components.swift`, `Menus.swift`, `RichText.swift`); no view uses a raw system menu, context menu, alert, picker, text field or text editor. All of them behave the same way. Only the macOS menu bar (Daily Do!, Edit, Task, View, Window) and the menu bar item’s menu stay native.
 
 ### 8.1 Behaviour rules
 

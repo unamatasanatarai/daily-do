@@ -45,6 +45,9 @@ struct TestMain {
         print("\n--- Window, Views & Interaction Suite ---")
         UITests.run(testRunner: runTest)
 
+        print("\n--- Formatted Text: Descriptions & Comments Suite ---")
+        RichTextTests.run(testRunner: runTest)
+
         let totalElapsedMs = (CFAbsoluteTimeGetCurrent() - totalStart) * 1000.0
 
         print("\n--------------------------------------------------")

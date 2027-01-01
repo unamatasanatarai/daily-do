@@ -23,6 +23,10 @@ struct TaskDetailView: View {
             }
             CommentComposer(taskID: task.id)
         }
+        // Task IDs open that task; web and mail links open as usual.
+        .environment(\.openURL, OpenURLAction { url in
+            TaskLinks.task(in: url).map { model.selectedID = $0 }.map { .handled } ?? .systemAction
+        })
         .background(Theme.surface)
         .overlay(Rectangle().fill(Theme.border).frame(width: 1), alignment: .leading)
     }
@@ -457,10 +461,6 @@ struct ActivityFeed: View {
                 }
             }
         }
-        .environment(\.openURL, OpenURLAction { url in
-            TaskLinks.task(in: url).map { model.selectedID = $0 }
-            return .handled
-        })
     }
 }
 
@@ -529,10 +529,7 @@ struct CommentView: View {
                 TextArea(placeholder: "Comment", text: $text, height: 50, autofocus: true) { if !$0 { finish() } }
                 Text("Click away to save · Esc to cancel").font(.system(size: 11)).foregroundColor(Theme.inkSoft)
             } else {
-                Text(TaskLinks.linked(comment.body))
-                    .font(.system(size: 13))
-                    .lineSpacing(3)
-                    .foregroundColor(Theme.ink)
+                MarkdownText(text: comment.body) { line in model.editComment(comment.id, Markdown.toggleCheck(comment.body, line: line)) }
                     .textSelection(.enabled)
             }
         }
