@@ -180,11 +180,13 @@ final class TaskCardView: TaskView {
         }
     }
 
-    /// The date on the left; the estimate badge, the hourglass and the comment count on the right.
+    /// The calendar icon and the date on the left; the estimate badge, the hourglass and the comment count on the right.
     func drawFooter() {
         guard let rect = layout.footer else { return }
         if let due = footer.due {
-            Drawing.text(due, font: Drawing.Fonts.chipText, color: footer.dueColor, in: rect)
+            Symbols.draw("calendar", size: 11, color: footer.dueColor, in: CGRect(x: rect.minX, y: rect.minY, width: 13, height: rect.height))
+            Drawing.text(due, font: Drawing.Fonts.chipText, color: footer.dueColor,
+                         in: CGRect(x: rect.minX + 18, y: rect.minY, width: max(rect.width - 18, 0), height: rect.height))
         }
         var right = rect.maxX
         if !task.comments.isEmpty {
