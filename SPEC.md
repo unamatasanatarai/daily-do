@@ -153,13 +153,13 @@ The app is one window with a single top row, the chosen view below it, and the t
 
 Left to right, 16 pt side padding and 8 pt vertical padding:
 
-1. **View tabs:** every view by name, in order (at first List, Board, Workload). The active tab has a soft accent background; a tab with unsaved changes, in any project, has a 6 pt accent dot after its name. Past 480 pt the tabs scroll sideways. ⌘1–⌘9 open the first nine. Then a **+** (“New view”) with New List…, New Board…, New Workload…: each asks for a name and adds the view at the end with the default layout. **Right-click a tab:** Rename… (the name prompt) and Remove…, which asks first (“Remove ‹name›?” “The view and its saved layouts will be gone. Tasks are not affected.”); Remove is greyed out on the last view of its kind, so there is always at least one List, Board and Workload.
+1. **View tabs:** every view by name, in order (at first List, Board, Workload). The active tab has a soft accent background; a tab with unsaved changes, in any project, has a 6 pt accent dot after its name. Past 480 pt the tabs scroll sideways. ⌘1–⌘9 open the first nine. Then a **+** (“New view”) with New List…, New Board…, New Workload…: each asks for a name and adds the view at the end with the default layout. **Right-click a tab:** Rename… (the name prompt), Reset to defaults and Remove…, which asks first (“Remove ‹name›?” “The view and its saved layouts will be gone. Tasks are not affected.”); Remove is greyed out on the last view of its kind, so there is always at least one List, Board and Workload.
 2. A 1 × 20 pt divider.
 3. **Add task** button: adds a task at the top of the first section (⌘N). Sections are added with “+ Add section” at the end of the list or board (section 4.6).
 4. **Workload only:** ‹ Today › navigation and the zoom menu.
 5. **Search:** a text input up to 220 pt wide (narrower when the row is short of room, down to the magnifier alone) with a magnifier and the placeholder “Search” (section 4.8).
 6. **Filter, Sort, Group, Options** (Options only on Board and Workload; the List’s “+” column header does that job).
-7. **Only while the view has unsaved changes:** **Discard** (puts the layout back as last saved), **Save as new…** (asks for a name, “‹name› copy” at first; a new view of the same kind right after this one, with these changes, saved for this project and for all projects, is shown, and this view goes back to how it was saved) and **Save** (tinted; saves the changes into this view for the project shown).
+7. **Only while the view has unsaved changes:** a tinted **Save ˅** pill. Save keeps the changes in this view for the project shown. ˅ opens: **Save as new view…** (asks for a name, “‹name› copy” at first; a new view of the same kind right after this one, with these changes, saved for this project and for all projects, is shown, and this view keeps its saved layout) and **Reset to defaults** (no filters, default sort and grouping; a change like any other, so Save stays until it is saved). There is no revert.
 8. A divider, then the **project switcher**: a 10 pt colour square (grey for all), the project name or “All projects” and ˅. Its menu lists “All projects”, then every project as “Name · open count”, with a ✓ on the current one.
 9. The **settings cog** (⌘,).
 
@@ -184,7 +184,7 @@ The board always groups, so its Group pill has no ×. Choosing the same sort aga
 - Each single-select field: its options as chips with tick boxes.
 - Clear all.
 
-Each view has its own grouping, sort, filters, columns, column widths, collapsed sections and workload options, per project (section 2.6). Any change to them is unsaved until Save or Save as new… (section 3.2); unsaved changes are kept per view and project while the app runs, so switching tabs or projects keeps them, and are lost on quit.
+Each view has its own grouping, sort, filters, columns, column widths, collapsed sections and workload options, per project (section 2.6). Any change to them is unsaved until Save or Save as new view… (section 3.2); unsaved changes are kept per view and project while the app runs, so switching tabs or projects keeps them, and are lost on quit.
 
 ### 3.4 Settings
 

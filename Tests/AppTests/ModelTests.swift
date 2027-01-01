@@ -542,7 +542,7 @@ enum ModelTests {
             }
         }
 
-        test("Edits stay unsaved until Save; Discard puts the view back; the dot follows the edits") {
+        test("Edits stay unsaved until Save; Reset to defaults; the dot follows the edits") {
             try UITests.withModel { model, _ in
                 let list = model.currentView
                 try expect(!model.hasUnsavedChanges && !model.isEdited(list))
@@ -553,9 +553,16 @@ enum ModelTests {
                 try expect(!model.hasUnsavedChanges && model.isEdited(list), "the dot stays while another tab shows")
                 model.mode = .list
                 try expectEqual(model.state.grouping, "project")
-                model.discardChanges()
+                model.mode = .board
+                model.resetView(list.id)
+                try expectEqual(model.currentView, list)
                 try expectEqual(model.state.grouping, "field:Status")
-                try expect(!model.isEdited(list))
+                try expect(!model.isEdited(list), "the defaults are what is saved, so nothing to save")
+                model.setSort("due")
+                model.saveView()
+                model.resetView()
+                try expect(model.hasUnsavedChanges && model.state == ViewState(), "a reset shows Save")
+                model.saveView()
                 model.setGrouping(.project)
                 model.setGrouping(.field("Status"))
                 try expect(!model.hasUnsavedChanges, "an edit back to the saved layout is none")

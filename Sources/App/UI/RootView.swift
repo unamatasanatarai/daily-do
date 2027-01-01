@@ -176,7 +176,7 @@ struct Toolbar: View {
                 OptionsButton()
             }
             if model.hasUnsavedChanges {
-                SaveViewButtons()
+                SaveViewButton()
             }
         }
     }
@@ -238,6 +238,8 @@ struct ViewTab: View {
         .help(model.isEdited(view) ? "\(view.kind.rawValue) · unsaved changes" : view.kind.rawValue)
         .contextMenu {
             Button("Rename…") { model.namePrompt = .renameView(view) }
+            Button("Reset to defaults") { model.resetView(view.id) }
+            Divider()
             Button("Remove…") { confirmRemove = true }
                 .disabled(!model.canRemove(view))
         }
@@ -250,25 +252,34 @@ struct ViewTab: View {
     }
 }
 
-/// Shown while the view on screen has unsaved edits: put them back, keep them in a new view, or save them here.
-struct SaveViewButtons: View {
+/// Shown while the view on screen has changes: Save keeps them in this view; ˅ offers Save as new view… and
+/// Reset to defaults.
+struct SaveViewButton: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button(action: model.discardChanges) { ToolLabel(title: "Discard", icon: "arrow.uturn.backward") }
-                .buttonStyle(ToolbarButtonStyle())
-                .help("Put the view back as it was saved")
-            Button { model.namePrompt = .saveViewAs(model.currentView) } label: {
-                ToolLabel(title: "Save as new…", icon: "plus.square.on.square")
-            }
-            .buttonStyle(ToolbarButtonStyle())
-            .help("Keep these changes in a new view")
-            Button(action: model.saveView) { ToolLabel(title: "Save", icon: "checkmark") }
-                .buttonStyle(ToolbarButtonStyle(active: true))
+        HStack(spacing: 0) {
+            Button(action: model.saveView) { Text("Save").padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 5) }
+                .buttonStyle(ClickableButtonStyle())
                 .help("Save these changes in \(model.currentView.name)")
+            Rectangle().fill(Theme.accent.opacity(0.35)).frame(width: 1, height: 14)
+            DropMenu(items: items) {
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    .padding(.leading, 6).padding(.trailing, 8).padding(.vertical, 5)
+            }
+            .buttonStyle(ClickableButtonStyle())
+            .help("More ways to save")
         }
+        .font(.system(size: 12.5, weight: .semibold))
+        .foregroundColor(Theme.accentInk)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.accentSoft))
         .fixedSize()
+    }
+
+    func items() -> [MenuItem] {
+        [.action("Save as new view…") { model.namePrompt = .saveViewAs(model.currentView) },
+         .divider,
+         .action("Reset to defaults") { model.resetView() }]
     }
 }
 

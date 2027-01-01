@@ -97,7 +97,7 @@ final class AppModel: ObservableObject {
     @Published var projectFilter: String? {
         didSet { loadState() }
     }
-    /// The layout on screen. A change is kept as an unsaved edit (see `drafts`) until Save, Save as new or Discard.
+    /// The layout on screen. A change is kept as an unsaved edit (see `drafts`) until Save or Save as new view….
     @Published var state = ViewState() {
         didSet { keepDraft() }
     }

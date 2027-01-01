@@ -1,7 +1,7 @@
 import Foundation
 
 /// The top row's tabs: any number of named List, Board and Workload views, each with layouts saved per project.
-/// Editing a layout leaves it unsaved until Save (into this view), Save as new (into a new view) or Discard.
+/// A changed layout shows Save until it is saved into this view or into a new one (Save as new view…).
 extension AppModel {
     /// The view on screen; the first one when its id is unknown.
     var currentView: SavedView {
@@ -64,10 +64,11 @@ extension AppModel {
         loadState()
     }
 
-    /// Puts the layout back as last saved.
-    func discardChanges() {
-        drafts[stateKey] = nil
-        loadState()
+    /// Shows the view (this one when nil) with the default layout: no filters, sort or grouping of its own.
+    /// Like any change it shows Save, unless the saved layout already is the default.
+    func resetView(_ id: String? = nil) {
+        viewID = id ?? viewID
+        state = ViewState()
     }
 
     /// A new view with the layout on screen, right after this one; this view goes back to how it was saved.
