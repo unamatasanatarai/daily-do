@@ -598,8 +598,8 @@ struct CommentComposer: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(Theme.surface)
-        .overlay(Hairline(), alignment: .top)
+        // The divider is drawn under the content, so the editing toolbar, which rises over it, covers it.
+        .background(Theme.surface.overlay(Hairline(), alignment: .top))
     }
 
     func post() {
