@@ -259,13 +259,15 @@ struct SaveViewButton: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: model.saveView) { Text("Save").padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 5) }
+            Button(action: model.saveView) { Text("Save").padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 5).contentShape(Rectangle()) }
                 .buttonStyle(ClickableButtonStyle())
                 .help("Save these changes in \(model.currentView.name)")
             Rectangle().fill(Theme.accent.opacity(0.35)).frame(width: 1, height: 14)
             DropMenu(items: items) {
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                     .padding(.leading, 6).padding(.trailing, 8).padding(.vertical, 5)
+                    // The whole half takes the click, not only the chevron's strokes.
+                    .contentShape(Rectangle())
             }
             .buttonStyle(ClickableButtonStyle())
             .help("More ways to save")
