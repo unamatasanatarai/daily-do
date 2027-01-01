@@ -120,6 +120,13 @@ extension AppModel {
         saveViews()
     }
 
+    /// Moves a view one place left (-1) or right (+1); nothing past either end.
+    func moveView(_ id: String, by step: Int) {
+        guard let index = views.firstIndex(where: { $0.id == id }), views.indices.contains(index + step) else { return }
+        views.swapAt(index, index + step)
+        saveViews()
+    }
+
     /// Removes a view and every layout saved for it; never the last of its kind. When it is on screen, the
     /// first view of the same kind takes its place.
     func removeView(_ id: String) {

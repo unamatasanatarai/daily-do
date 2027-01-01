@@ -292,6 +292,11 @@ struct ViewTab: View {
             Button("Rename…") { model.namePrompt = .renameView(view) }
             Button("Reset to defaults") { model.resetView(view.id) }
             Divider()
+            Button("Move left") { model.moveView(view.id, by: -1) }
+                .disabled(model.views.first?.id == view.id)
+            Button("Move right") { model.moveView(view.id, by: 1) }
+                .disabled(model.views.last?.id == view.id)
+            Divider()
             Button("Remove…") { confirmRemove = true }
                 .disabled(!model.canRemove(view))
         }

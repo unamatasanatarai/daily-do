@@ -621,6 +621,12 @@ enum ModelTests {
                 model.submit(.renameView(byDue), "Due soon")
                 try expectEqual(model.currentView.name, "Due soon")
 
+                model.moveView(byDue.id, by: -1)
+                try expectEqual(model.views.map(\.name), ["Due soon", "List", "Board", "Workload", "Sprint"])
+                model.moveView(byDue.id, by: -1)
+                try expectEqual(model.views.first?.name, "Due soon")
+                model.moveView(byDue.id, by: 1)
+                model.moveView("nope", by: 1)
                 let reopened = AppModel(store: model.store, today: model.today)
                 try expectEqual(reopened.views.map(\.name), ["List", "Due soon", "Board", "Workload", "Sprint"])
                 reopened.selectView(at: 1)
