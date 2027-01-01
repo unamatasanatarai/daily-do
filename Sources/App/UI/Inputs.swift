@@ -367,27 +367,41 @@ struct TextArea: View {
     @StateObject private var toolbar = FormatToolbarState()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            // While editing, the formatting toolbar is the box's top row, over a hairline.
-            if toolbar.editing {
-                FormatToolbar(state: toolbar).fixedSize().padding(.leading, -4)
-                Hairline()
+        ZStack(alignment: .topLeading) {
+            TextAreaField(text: $text, autofocus: autofocus, focusRequest: focusRequest, rich: true, openURL: { openURL($0) },
+                          toolbar: toolbar) {
+                focused = $0
+                focusChanged($0)
             }
-            ZStack(alignment: .topLeading) {
-                TextAreaField(text: $text, autofocus: autofocus, focusRequest: focusRequest, rich: true, openURL: { openURL($0) },
-                              toolbar: toolbar) {
-                    focused = $0
-                    focusChanged($0)
-                }
-                if text.isEmpty {
-                    Text(placeholder).foregroundColor(Theme.inkFaint).allowsHitTesting(false)
-                }
+            if text.isEmpty {
+                Text(placeholder).foregroundColor(Theme.inkFaint).allowsHitTesting(false)
             }
-            .frame(height: height)
         }
         .font(.system(size: 13))
-        .modifier(InputFrame(boxed: true, focused: focused))
+        .frame(height: height)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.surface))
+        // While editing, the toolbar sits above the text, over what is there, so the text never moves; one outline
+        // takes in both.
+        .overlay(toolbar.editing ? toolbarRow : nil, alignment: .top)
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(focused ? Theme.accent : Theme.border)
+            .padding(.top, toolbar.editing ? -Self.toolbarHeight : 0))
     }
+
+    private var toolbarRow: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FormatToolbar(state: toolbar).fixedSize()
+                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            Hairline()
+        }
+        .frame(height: Self.toolbarHeight)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.surface))
+        .offset(y: -Self.toolbarHeight)
+    }
+
+    static let toolbarHeight: CGFloat = 30
 }
 
 /// A one-line value (a task title) that wraps as it is typed and grows to fit, in the given font. Return saves and
