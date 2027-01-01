@@ -338,7 +338,7 @@ Each card is one AppKit view, 270 pt wide, as tall as its content:
 | --- | --- |
 | Card | 12 pt padding, 8 pt corners, 1 pt hairline border, white, no shadow |
 | Top line | Completion circle (16 pt) at 12,12; title 24 pt to its right, 13 pt, wraps to at most 3 lines |
-| Chips | 9 pt below the title, indented with the title, three to a row, rows 5 pt apart; each chip at most a third of the row |
+| Chips | 9 pt below the title, indented with the title, rows 5 pt apart. Each chip at its natural width, 5 pt apart, as many to a row as fit; the next one that does not fit starts a new row, and a chip wider than the row has it to itself, cut with “…” |
 | Footer | 9 pt below the chips, 18 pt high: due date or range (12 pt) on the left; on the right the hours badge (the hours field’s value as it shows, “6h”, while its column is shown), an amber hourglass if blocked, and the comment count with a speech bubble |
 | Hours badge | Grey capsule, 11 pt medium dark text, 6 pt side padding |
 | Selected | Light accent fill and a 1.5 pt accent outline |
@@ -346,8 +346,9 @@ Each card is one AppKit view, 270 pt wide, as tall as its content:
 
 - A card with no date, hours, blocker or comment has no footer.
 - **Due colour:** rose when due today or overdue on an open task; grey on a completed task; dark otherwise.
-- **Which chips:** Options → “Show on cards” picks from the list’s columns: project, each custom field, Blocked by, Blocking and the three stamps. Select values use their option colour; the project its own; everything else is a grey chip (numbers with their prefix and suffix). The value the board is grouped by is not repeated, and a field the card’s project does not use has no chip. Due date and the hours field go in the footer.
-- **Mouse:** the circle completes or reopens (turns green under the pointer); anything else opens the task. Pointing-hand cursor. Tooltips: the circle’s action, “Blocked” on the hourglass.
+- **Which chips:** Options → “Show on cards” picks from the list’s columns: project, each custom field, Blocked by, Blocking and the three stamps. Select values use their option colour; the project its own; everything else is a grey chip (numbers with their prefix and suffix). Blocked by, Blocking and the three stamps show an icon in place of their name, then the value: hourglass + “DD-3, DD-5” (Blocked by), raised hand (Blocking), calendar with + (Created on), pencil (Last modified on), check circle (Completed on); the icon is 10 pt in the chip’s ink, 15 pt of the chip’s width, and hovering the chip shows the name and value (“Created on 06.01.2027”). The value the board is grouped by is not repeated, and a field the card’s project does not use has no chip. Due date and the hours field go in the footer.
+- **Mouse:** the circle completes or reopens (turns green under the pointer); anything else opens the task. Pointing-hand cursor. Tooltips: the circle’s action, “Blocked” on the hourglass, the name and value on an icon chip.
+- **Options changes show at once:** ticking or unticking a column in Options redraws the cards already on screen (the card is told the view settings, fields, work settings and projects it is drawn from, so a change to any of them reaches it).
 
 ### 5.3 Dragging
 

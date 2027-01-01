@@ -9,13 +9,16 @@ final class TaskCardView: TaskView {
     struct Layout: Equatable {
         var circle: CGRect
         var title: CGRect
-        /// Chip rows, top to bottom.
+        /// Chip rows, top to bottom, and which chips each holds.
         var chipRows: [CGRect]
+        var rowChips: [Range<Int>] = []
         var footer: CGRect?
         var height: CGFloat
     }
 
-    private(set) var chips: [(text: String, color: Int)] = []
+    private(set) var chips: [AppModel.Chip] = []
+    /// Where each chip was drawn, with its hover text (icon chips only).
+    private(set) var chipTips: [(rect: CGRect, text: String)] = []
     private(set) var footer = Footer(due: nil, dueColor: .clear, estimate: nil)
     private(set) var layout = Layout(circle: .zero, title: .zero, chipRows: [], footer: nil, height: 0)
 
@@ -33,7 +36,7 @@ final class TaskCardView: TaskView {
     func show(task: TaskItem, model: AppModel, width: CGFloat) {
         chips = model.chips(for: task)
         footer = Self.footer(task, model)
-        layout = Self.layout(task, chips: chips.count, footer: Self.hasFooter(task, model), width: width)
+        layout = Self.layout(task, chips: chips.map(Self.chipWidth), footer: Self.hasFooter(task, model), width: width)
         follow(task, model: model)
     }
 
@@ -56,12 +59,36 @@ final class TaskCardView: TaskView {
         return min(ceil(wrapped), line * maxTitleLines)
     }
 
+    /// A chip's natural width: its text, 7 each side, and the icon when it has one.
+    static func chipWidth(_ chip: AppModel.Chip) -> CGFloat {
+        Drawing.width(chip.text, Drawing.Fonts.chip) + 14 + (chip.icon == nil ? 0 : 15)
+    }
+
+    /// Chips in order, as many to a row as fit at their natural width (5 apart); one wider than the row has it
+    /// to itself and is cut with "…".
+    static func flow(_ widths: [CGFloat], in width: CGFloat) -> [Range<Int>] {
+        var rows: [Range<Int>] = []
+        var start = 0
+        var used: CGFloat = 0
+        for (index, chip) in widths.enumerated() {
+            if index > start && used + 5 + chip > width {
+                rows.append(start..<index)
+                start = index
+                used = chip
+            } else {
+                used += (index > start ? 5 : 0) + chip
+            }
+        }
+        return widths.isEmpty ? rows : rows + [start..<widths.count]
+    }
+
     /// Padding 12; the title row; 9 below it the chip rows (5 apart); 9 below those the footer; padding 12.
-    static func layout(_ task: TaskItem, chips: Int, footer: Bool, width: CGFloat) -> Layout {
+    static func layout(_ task: TaskItem, chips: [CGFloat], footer: Bool, width: CGFloat) -> Layout {
         let inner = width - padding * 2
         let titleHeight = titleHeight(task.title, width: inner - 24)
         var y = padding + max(16, titleHeight)
-        let rows: [CGRect] = (0..<((chips + 2) / 3)).map { _ in
+        let groups = flow(chips, in: inner - 24)
+        let rows: [CGRect] = groups.map { _ in
             defer { y += Drawing.chipHeight + 5 }
             return CGRect(x: padding + 24, y: y + 9, width: inner - 24, height: Drawing.chipHeight)
         }
@@ -70,12 +97,12 @@ final class TaskCardView: TaskView {
         y += footer ? 9 + 18 : 0
         return Layout(circle: CGRect(x: padding, y: padding, width: 16, height: 16),
                       title: CGRect(x: padding + 24, y: padding, width: inner - 24, height: titleHeight),
-                      chipRows: rows, footer: footerRect, height: y + padding)
+                      chipRows: rows, rowChips: groups, footer: footerRect, height: y + padding)
     }
 
     /// The height a card needs at a width, for SwiftUI to give it.
     static func height(_ task: TaskItem, model: AppModel, width: CGFloat) -> CGFloat {
-        layout(task, chips: model.chips(for: task).count, footer: hasFooter(task, model), width: width).height
+        layout(task, chips: model.chips(for: task).map(chipWidth), footer: hasFooter(task, model), width: width).height
     }
 
     override var circle: CGRect {
@@ -96,7 +123,10 @@ final class TaskCardView: TaskView {
         if let tip = super.tooltip(at: point) {
             return tip
         }
-        return hourglass?.contains(point) == true ? "Blocked" : nil
+        if hourglass?.contains(point) == true {
+            return "Blocked"
+        }
+        return chipTips.first { $0.rect.contains(point) }?.text
     }
 
     // MARK: Drawing
@@ -134,15 +164,18 @@ final class TaskCardView: TaskView {
                                                    .paragraphStyle: style])
     }
 
-    /// Three to a row; when three don't fit, each gets a third of the row.
+    /// Each row's chips at their natural width (`flow`), left to right.
     func drawChips() {
-        for (row, rect) in layout.chipRows.enumerated() {
-            let items = chips[(row * 3)..<min(row * 3 + 3, chips.count)]
-            let share = (rect.width - 10) / 3
+        chipTips = []
+        for (rect, range) in zip(layout.chipRows, layout.rowChips) where range.upperBound <= chips.count {
             var x = rect.minX
-            for item in items {
-                let available = CGRect(x: x, y: rect.minY, width: max(min(share, rect.maxX - x), 0), height: rect.height)
-                x += Drawing.chip(item.text, color: item.color, faded: task.completed, in: available) + 5
+            for item in chips[range] {
+                let available = CGRect(x: x, y: rect.minY, width: max(rect.maxX - x, 0), height: rect.height)
+                let width = Drawing.chip(item.text, color: item.color, faded: task.completed, icon: item.icon, in: available)
+                if let label = item.icon.flatMap(AppModel.chipLabel(icon:)) {
+                    chipTips.append((CGRect(x: x, y: rect.minY, width: width, height: rect.height), label + " " + item.text))
+                }
+                x += width + 5
             }
         }
     }
@@ -183,6 +216,23 @@ struct CardCanvas: NSViewRepresentable {
     let task: TaskItem
     let model: AppModel
     let width: CGFloat
+    /// What the chips and footer are made from besides the task. SwiftUI only updates the card when one of its
+    /// values changes, and the model is the same object throughout; without these, ticking "Created on" in
+    /// Options left the cards already on screen as they were.
+    let state: ViewState
+    let fields: [CustomField]
+    let settings: WorkSettings
+    let projects: [ProjectSummary]
+
+    init(task: TaskItem, model: AppModel, width: CGFloat) {
+        self.task = task
+        self.model = model
+        self.width = width
+        state = model.state
+        fields = model.fields
+        settings = model.settings
+        projects = model.projects
+    }
 
     func makeNSView(context: Context) -> TaskCardView {
         TaskCardView()

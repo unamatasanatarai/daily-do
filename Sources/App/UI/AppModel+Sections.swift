@@ -335,7 +335,7 @@ extension AppModel {
     /// A card's chips: one per shown column that has a value, in column order (Options on the board picks the
     /// columns, shared with the list). Due date and the hours field are in the footer; the grouped value is the column
     /// the card sits in, so it is left out.
-    func chips(for task: TaskItem) -> [(text: String, color: Int)] {
+    func chips(for task: TaskItem) -> [Chip] {
         allListColumns.filter { shows($0.id) }.compactMap { chip($0.id, task) }
     }
 
@@ -355,8 +355,11 @@ extension AppModel {
         return field(name)?.shown(value) ?? value
     }
 
-    /// Slot 7 is the neutral grey chip, for values without a colour of their own.
-    func chip(_ column: String, _ task: TaskItem) -> (text: String, color: Int)? {
+    /// A card chip: its text, palette slot (7 is the neutral grey, for values without a colour of their own) and,
+    /// for the read-only columns, an icon standing in for the column's name.
+    typealias Chip = (text: String, color: Int, icon: String?)
+
+    func chip(_ column: String, _ task: TaskItem) -> Chip? {
         if let field = customField(column) {
             guard field.name != groupField?.name, field.name != settings.hoursField, field.applies(to: task.project) else { return nil }
             return task.fields[field.name].map { fieldChip($0, field) }
@@ -364,27 +367,39 @@ extension AppModel {
         return builtInChip(column, task)
     }
 
-    private func fieldChip(_ value: String, _ field: CustomField) -> (text: String, color: Int) {
-        field.type == .select ? (value, field.color(of: value)) : (Self.sectionTitle(value, field), 7)
+    private func fieldChip(_ value: String, _ field: CustomField) -> Chip {
+        field.type == .select ? (value, field.color(of: value), nil) : (Self.sectionTitle(value, field), 7, nil)
     }
 
-    private func builtInChip(_ column: String, _ task: TaskItem) -> (text: String, color: Int)? {
+    private func builtInChip(_ column: String, _ task: TaskItem) -> Chip? {
         switch column {
         case "project":
-            return grouping == .project ? nil : task.project.map { ($0, projectColor($0)) }
+            return grouping == .project ? nil : task.project.map { ($0, projectColor($0), nil) }
         default:
-            return Self.readOnlyChip(column, task).map { ($0, 7) }
+            return Self.readOnlyChip(column, task).map { ($0, 7, Self.chipIcons[column]?.icon) }
         }
     }
 
-    /// "Blocked by DD-3", "Created 06.01.2027"; nil for the footer's columns and empty values.
+    /// The read-only columns' chips show an icon instead of their name, so the value fits: a card is too narrow
+    /// for "Created 06.01.2027" in a third of a row. Hovering a chip shows the name (`chipLabel`).
+    static let chipIcons: [String: (icon: String, label: String)] = [
+        "blockedBy": ("hourglass", "Blocked by"), "blocking": ("hand.raised", "Blocking"),
+        "created": ("calendar.badge.plus", "Created on"), "updated": ("pencil", "Last modified on"),
+        "completed": ("checkmark.circle", "Completed on")
+    ]
+
+    /// The name an icon stands for, such as "Created on".
+    static func chipLabel(icon: String) -> String? {
+        chipIcons.values.first { $0.icon == icon }?.label
+    }
+
+    /// "DD-3, DD-5" or "06.01.2027"; nil for the footer's columns and empty values.
     static func readOnlyChip(_ column: String, _ task: TaskItem) -> String? {
-        let ids = ["blockedBy": ("Blocked by", task.blockedBy), "blocking": ("Blocking", task.blocks)][column]
-        if let (label, list) = ids {
-            return list.isEmpty ? nil : label + " " + list.map(TaskID.format).joined(separator: ", ")
+        let ids = ["blockedBy": task.blockedBy, "blocking": task.blocks][column]
+        if let list = ids {
+            return list.isEmpty ? nil : list.map(TaskID.format).joined(separator: ", ")
         }
-        let names = ["created": "Created", "updated": "Modified", "completed": "Completed"]
-        return names[column].flatMap { label in nonEmpty(Format.stamp(ReadOnlyCell.stamp(task, column))).map { label + " " + $0 } }
+        return ["created", "updated", "completed"].contains(column) ? nonEmpty(Format.stamp(ReadOnlyCell.stamp(task, column))) : nil
     }
 
     // MARK: - Section actions

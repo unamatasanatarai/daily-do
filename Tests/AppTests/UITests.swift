@@ -249,12 +249,15 @@ enum UITests {
                 // A short title is one line, a long one stops at three.
                 let one = TaskCardView.titleHeight("Short", width: 200)
                 try expect(one > 10 && TaskCardView.titleHeight(String(repeating: "word ", count: 80), width: 200) <= one * 3 + 1)
-                let bare = TaskCardView.layout(delta, chips: 0, footer: false, width: 270)
+                let bare = TaskCardView.layout(delta, chips: [], footer: false, width: 270)
                 try expect(bare.chipRows.isEmpty && bare.footer == nil && bare.height == 12 + 16 + 12)
-                let full = TaskCardView.layout(alpha, chips: 4, footer: true, width: 270)
+                let full = TaskCardView.layout(alpha, chips: [100, 100, 100, 100], footer: true, width: 270)
                 try expectEqual(full.chipRows.count, 2)
+                try expectEqual(full.rowChips, [0..<2, 2..<4])
+                try expectEqual(TaskCardView.flow([50, 50, 50, 300, 20], in: 222), [0..<3, 3..<4, 4..<5]) // a wide one gets its own row
+                try expectEqual(TaskCardView.flow([], in: 222), [])
                 try expect(full.footer!.minY > full.chipRows[1].maxY && full.height == full.footer!.maxY + 12)
-                try expectEqual(TaskCardView.height(delta, model: model, width: 270), TaskCardView.layout(delta, chips: model.chips(for: delta).count,
+                try expectEqual(TaskCardView.height(delta, model: model, width: 270), TaskCardView.layout(delta, chips: model.chips(for: delta).map(TaskCardView.chipWidth),
                                 footer: TaskCardView.hasFooter(delta, model), width: 270).height)
                 let view = TaskCardView(frame: NSRect(x: 0, y: 0, width: 270, height: 140))
                 view.show(task: alpha, model: model, width: 270)
@@ -541,6 +544,31 @@ enum UITests {
             try expectEqual(Day.mondayOfWeek("2027-01-06"), "2027-01-04")
             try expectEqual(Day.mondayOfWeek("2027-01-10"), "2027-01-04")
             try expectEqual(Day.string(Day.date("2027-03-01") ?? Date()), "2027-03-01")
+        }
+
+        test("Board cards follow Show on cards as it changes") {
+            try withModel { model, _ in
+                model.mode = .board
+                let host = NSHostingView(rootView: RootView().environmentObject(model))
+                host.frame = NSRect(x: 0, y: 0, width: 1400, height: 900)
+                func settle() {
+                    for _ in 0..<4 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)); host.layoutSubtreeIfNeeded() }
+                    _ = host.bitmapImageRepForCachingDisplay(in: host.bounds).map { host.cacheDisplay(in: host.bounds, to: $0) }
+                }
+                func cards(_ v: NSView) -> [TaskCardView] { (v as? TaskCardView).map { [$0] } ?? v.subviews.flatMap(cards) }
+                func created() -> Bool { cards(host).contains { $0.chips.contains { $0.icon == "calendar.badge.plus" } } }
+                settle()
+                try expect(!created())
+                model.toggleColumn("created")
+                settle()
+                try expect(created(), "turning Created on shows it on the cards")
+                let card = cards(host).first { !$0.chipTips.isEmpty }
+                let tip = card.flatMap { $0.tooltip(at: CGPoint(x: $0.chipTips[0].rect.midX, y: $0.chipTips[0].rect.midY)) }
+                try expect(tip?.hasPrefix("Created on ") == true, "hovering the chip names it")
+                model.toggleColumn("created")
+                settle()
+                try expect(!created(), "and turning it off takes it away")
+            }
         }
 
         test("Theme picks pastel slots, chips, load levels and day fills") {

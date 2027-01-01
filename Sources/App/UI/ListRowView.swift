@@ -531,13 +531,18 @@ enum Drawing {
 
     /// A coloured value in its pastel box, faded on a completed task; returns the box's width.
     @discardableResult
-    static func chip(_ text: String, color: Int, faded: Bool, in rect: CGRect) -> CGFloat {
+    /// A chip; with an icon (an SF Symbol in the chip's ink) before the text, such as the calendar of "Created on".
+    static func chip(_ text: String, color: Int, faded: Bool, icon: String? = nil, in rect: CGRect) -> CGFloat {
         let alpha: CGFloat = faded ? 0.55 : 1
         let height = chipHeight
-        let box = CGRect(x: rect.minX, y: rect.midY - height / 2, width: min(width(text, Fonts.chip) + 14, rect.width), height: height)
+        let lead: CGFloat = icon == nil ? 0 : 15
+        let box = CGRect(x: rect.minX, y: rect.midY - height / 2, width: min(width(text, Fonts.chip) + 14 + lead, rect.width), height: height)
+        let ink = NSColor(Theme.chipInk(color)).withAlphaComponent(alpha)
         NSColor(Theme.chipFill(color)).withAlphaComponent(alpha).setFill()
         NSBezierPath(roundedRect: box, xRadius: 5, yRadius: 5).fill()
-        Self.text(text, font: Fonts.chip, color: NSColor(Theme.chipInk(color)).withAlphaComponent(alpha), in: box.insetBy(dx: 7, dy: 0))
+        icon.map { Symbols.draw($0, size: 10, color: ink, in: CGRect(x: box.minX + 6, y: box.minY, width: 12, height: box.height)) }
+        Self.text(text, font: Fonts.chip, color: ink, in: CGRect(x: box.minX + 7 + lead, y: box.minY, width: max(box.width - 14 - lead, 0),
+                                                                height: box.height))
         return box.width
     }
 
