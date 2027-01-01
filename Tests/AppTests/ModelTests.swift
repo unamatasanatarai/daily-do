@@ -824,7 +824,7 @@ enum ModelTests {
                 model.selectedID = ids[0]
                 model.settingsOpen = true
                 try expect(model.modalOpen)
-                try expect(!model.handle(.delete) && model.pendingDeleteID == nil, "Delete does nothing behind Settings")
+                try expect(!model.handle(.shortcut(.delete)) && model.pendingDeleteID == nil, "Delete does nothing behind Settings")
                 try expect(model.handle(.escapeInField) && !model.settingsOpen)
                 try expectEqual(model.selectedID, ids[0])
                 model.settingsOpen = true
@@ -849,11 +849,8 @@ enum ModelTests {
             try expectEqual(AppModel.keyAction(keyCode: 125, command: false, option: true, editing: false), .moveDown)
             try expectEqual(AppModel.keyAction(keyCode: 36, command: true, option: false, editing: false), .complete)
             try expect(AppModel.keyAction(keyCode: 36, command: false, option: false, editing: false) == nil)
-            try expectEqual(AppModel.keyAction(keyCode: 51, command: false, option: false, editing: false), .delete)
+            try expect(AppModel.keyAction(keyCode: 51, command: false, option: false, editing: false) == nil, "Delete is a shortcut now")
             try expect(AppModel.keyAction(keyCode: 0, command: false, option: false, editing: false) == nil)
-            try expectEqual(AppModel.keyAction(keyCode: 44, command: false, option: false, editing: false), .search)
-            try expect(AppModel.keyAction(keyCode: 44, command: true, option: false, editing: false) == nil, "⌘/ is not search")
-            try expect(AppModel.keyAction(keyCode: 44, command: false, option: false, editing: true) == nil, "\"/\" types into text")
         }
 
         test("Search narrows every view to titles containing the text, ignoring case and accents; \"/\" focuses it") {
@@ -880,9 +877,9 @@ enum ModelTests {
                 try expectEqual(model.visibleTasks.count, all)
                 try expectEqual(model.shownColumns().count, model.columns().count)
                 let before = model.searchFocus
-                try expect(model.handle(.search) && model.searchFocus == before + 1, "\"/\" asks for the field")
+                try expect(model.handle(.shortcut(.search)) && model.searchFocus == before + 1, "\"/\" asks for the field")
                 model.settingsOpen = true
-                try expect(!model.handle(.search), "not while Settings is open")
+                try expect(!model.handle(.shortcut(.search)), "not while Settings is open")
                 model.settingsOpen = false
             }
         }
@@ -901,7 +898,7 @@ enum ModelTests {
                 model.perform(.up)
                 model.perform(.complete)
                 try expect(model.task(model.selectedID ?? 0)?.completed == true)
-                model.perform(.delete)
+                model.perform(.shortcut(.delete))
                 try expectEqual(model.pendingDeleteID, model.selectedID)
                 model.startDraft(in: nil)
                 try expect(model.perform(.escape) && model.draft == nil)
@@ -911,6 +908,72 @@ enum ModelTests {
                 try expect(model.perform(.up))
                 model.projectFilter = "No such project"
                 try expect(!model.moveSelection(1))
+            }
+        }
+
+        test("Single-key shortcuts: defaults, lookup, rebinding, saving, and what each does") {
+            try UITests.withModel { model, ids in
+                try expectEqual(model.shortcutAction(for: "j"), .next)
+                try expectEqual(model.shortcutAction(for: "⌫"), .delete)
+                try expect(model.shortcutAction(for: "") == nil && model.shortcutAction(for: "q") == nil)
+                try expectEqual(Set(ShortcutAction.defaults.values).count, ShortcutAction.allCases.count) // no key twice
+                try expect(ShortcutAction.allCases.allSatisfy { !$0.title.isEmpty && ShortcutAction.titles[$0] != nil })
+                try expectEqual(ShortcutAction.display(" "), "Space")
+                try expectEqual(ShortcutAction.display("c"), "c")
+                // Keys by name: Delete and Forward Delete are one, Shift makes its own key, ⌘ ⌃ ⌥ are the menus'.
+                try expectEqual(AppModel.keyName(keyCode: 117, characters: "", modifiers: []), "⌫")
+                try expectEqual(AppModel.keyName(keyCode: 44, characters: "?", modifiers: .shift), "?")
+                try expect(AppModel.keyName(keyCode: 8, characters: "c", modifiers: .command) == nil)
+                try expect(AppModel.recordableKey(keyCode: 126, characters: "", modifiers: []) == nil, "arrows stay fixed")
+                try expect(AppModel.recordableKey(keyCode: 36, characters: "\r", modifiers: []) == nil, "so does Return")
+                try expectEqual(AppModel.recordableKey(keyCode: 49, characters: " ", modifiers: []), " ")
+                // Rebinding takes the key from its old action, and is saved.
+                model.setShortcut(.newTask, "j")
+                try expectEqual(model.shortcutAction(for: "j"), .newTask)
+                try expectEqual(model.shortcuts[.next], "")
+                model.setShortcut(.next, "")
+                let reloaded = AppModel(store: model.store, today: model.today)
+                try expectEqual(reloaded.shortcuts[.newTask], "j")
+                try expectEqual(reloaded.shortcuts[.next], "")
+                try expect(model.record(.help, keyCode: 53, characters: "\u{1b}", modifiers: []), "Escape ends recording")
+                try expect(!model.record(.help, keyCode: 126, characters: "", modifiers: []), "an arrow does not")
+                try expect(model.record(.help, keyCode: 12, characters: "q", modifiers: []) && model.shortcuts[.help] == "q")
+                model.resetShortcuts()
+                try expectEqual(model.shortcuts, ShortcutAction.defaults)
+                try expectEqual(AppModel.decodeShortcuts("not json"), ShortcutAction.defaults)
+                try expectEqual(AppModel.decodeShortcuts("{\"search\":\"f\",\"gone\":\"z\"}")[.search], "f")
+                // What they do.
+                try expect(model.run(.newTask) && model.draft?.atTop == true)
+                model.cancelDraft()
+                try expect(!model.run(.complete) && !model.run(.dueDate), "needs a selected task")
+                try expect(model.run(.next) && model.selectedID != nil)
+                try expect(model.run(.previous))
+                model.selectedID = ids[1]
+                try expect(model.run(.complete) && model.task(ids[1])?.completed == true)
+                try expect(model.run(.complete) && model.task(ids[1])?.completed == false)
+                try expect(model.run(.delete) && model.pendingDeleteID == ids[1])
+                model.pendingDeleteID = nil
+                try expect(model.run(.rename) && model.editRequest(.title) > 0)
+                let first = model.editRequest(.title)
+                try expect(model.run(.rename) && model.editRequest(.title) == first + 1, "each press asks again")
+                try expect(model.run(.dueDate) && model.editRequest(.due) > 0 && model.editRequest(.title) == 0)
+                try expect(model.run(.estimate) && model.editRequest(.estimate) > 0)
+                try expect(model.run(.priority) && model.editRequest(.priority) > 0)
+                try expect(model.run(.project) && model.editRequest(.project) > 0)
+                try expect(model.run(.comment) && model.editRequest(.comment) > 0)
+                try expectEqual(model.statusField, "Status")
+                try expect(model.run(.status) && model.editRequest(.field("Status")) > 0)
+                let board = NSPasteboard(name: NSPasteboard.Name("daydo-test-\(UUID().uuidString)"))
+                model.copyID(ids[1], to: board)
+                try expectEqual(board.string(forType: .string), TaskID.format(ids[1]))
+                board.releaseGlobally()
+                try expect(!model.run(.today), "today is for the workload")
+                model.mode = .workload
+                try expect(model.run(.today))
+                try expect(model.run(.search))
+                try expect(model.run(.help) && model.settingsOpen && model.settingsTab == "Shortcuts")
+                try expect(!model.handle(.shortcut(.next)), "not behind Settings")
+                model.settingsOpen = false
             }
         }
     }

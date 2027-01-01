@@ -73,7 +73,8 @@ struct DetailTitle: View {
     @State private var focused = false
 
     var body: some View {
-        WrappingInput(placeholder: "Task name", text: $text, size: 21, weight: .semibold, autofocus: isNew, submit: save,
+        WrappingInput(placeholder: "Task name", text: $text, size: 21, weight: .semibold, autofocus: isNew,
+                      focusRequest: model.editRequest(.title), submit: save,
                       focusChanged: { focused = $0; if !$0 { save() } })
             .onChange(of: task.title) { if !focused { text = $0 } }
             .onAppear { text = task.title }
@@ -103,7 +104,7 @@ struct DetailProperties: View {
         VStack(alignment: .leading, spacing: 12) {
             PropertyRow(label: "Due date") {
                 HStack(spacing: 6) {
-                    DueCell(task: task).frame(width: 180)
+                    DueCell(task: task, openRequest: model.editRequest(.due)).frame(width: 180)
                     if task.dueDate != nil {
                         IconButton(symbol: "xmark", help: "Clear dates") { model.clearDates(task.id) }
                     }
@@ -326,7 +327,7 @@ struct ProjectPicker: View {
                 + model.projects.map { project in
                     .action(project.name, checked: task.project == project.name) { model.setProject(task.id, project.name) }
                 }
-        }) {
+        }, openRequest: model.editRequest(.project)) {
             if let project = task.project {
                 HStack(spacing: 6) {
                     RoundedRectangle(cornerRadius: 3).fill(Theme.pastelInk(model.projectColor(project))).frame(width: 10, height: 10)
@@ -349,12 +350,14 @@ struct FieldsTable: View {
     var body: some View {
         VStack(spacing: 0) {
             FieldsTableRow(icon: "clock", name: "Estimate") {
-                InlineText(value: task.estimateHours.map(Format.hours) ?? "", placeholder: "–") { model.setEstimate(task.id, $0) }
+                InlineText(value: task.estimateHours.map(Format.hours) ?? "", placeholder: "–", focusRequest: model.editRequest(.estimate)) {
+                    model.setEstimate(task.id, $0)
+                }
             }
-            FieldsTableRow(icon: "flag", name: "Priority") { PriorityCell(task: task) }
+            FieldsTableRow(icon: "flag", name: "Priority") { PriorityCell(task: task, openRequest: model.editRequest(.priority)) }
             ForEach(model.fields, id: \.name) { field in
                 FieldsTableRow(icon: FieldSheet.typeIcons[field.type] ?? "circle", name: field.name) {
-                    FieldCell(task: task, field: field)
+                    FieldCell(task: task, field: field, openRequest: model.editRequest(.field(field.name)))
                 }
             }
         }
@@ -588,7 +591,8 @@ struct CommentComposer: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            TextArea(placeholder: "Add a comment", text: $text, height: focused || !text.isEmpty ? 64 : 18) { focused = $0 }
+            TextArea(placeholder: "Add a comment", text: $text, height: focused || !text.isEmpty ? 64 : 18,
+                     focusRequest: model.editRequest(.comment)) { focused = $0 }
             if focused || !text.isEmpty {
                 Button("Comment", action: post)
                     .buttonStyle(PrimaryButtonStyle())

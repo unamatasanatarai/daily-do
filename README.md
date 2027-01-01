@@ -58,17 +58,32 @@ as a tinted pill with its own ×.
 created, modified, completed, name, estimate, priority, project or any field; click again to reverse) and *Groups*
 are remembered per project and view. *Search* (press /) sits left of Filter: as you type, every view narrows to the tasks whose title contains it (case and accents ignored), and sections without a match step aside; Return keeps it, Esc or × clears it. Changes made by your AI assistant appear within a second.
 
+Single keys work while you are not typing, and each one can be changed (or removed) in **Settings › Shortcuts**.
+Keys that open an editor act on the selected task, in its list row's panel.
+
+| Key | Action | | Key | Action |
+|---|---|---|---|---|
+| c | New task | | d | Due date |
+| / | Search task titles | | h | Estimate (hours) |
+| j / k | Next / previous task | | p | Priority |
+| x | Complete or reopen | | s | Status (or the first select field) |
+| Delete | Delete (asks first) | | g | Project |
+| e | Rename | | m | Comment |
+| y | Copy task ID | | t | Workload: go to today |
+| ? | Show the shortcuts | | | |
+
+The fixed keys:
+
 | Shortcut | Action |
 |---|---|
 | ⌘N | New task at the top |
-| / | Search task titles |
 | ⌘1 / ⌘2 / ⌘3 | List / Board / Workload |
 | ↑ / ↓ | Select the previous or next task |
 | ⌥↑ / ⌥↓ | Move the selected task up or down (manual sort) |
 | ⌘Return | Complete the selected task |
-| Delete | Delete the selected task (asks first) |
 | Esc | Close Settings or a prompt (or click the dimmed backdrop), the new task row, or the panel |
 | ⇧⌘H | Show or hide completed tasks |
+| ⌘, | Settings |
 | ⌘R | Reload |
 
 ## What a task has

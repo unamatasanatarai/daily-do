@@ -82,6 +82,12 @@ final class AppModel: ObservableObject {
     @Published var search = ""
     /// Goes up by one when "/" asks for the search field, which then takes the focus.
     @Published var searchFocus = 0
+    /// The single-key shortcuts: action to key ("" when unbound). Saved in the database's settings.
+    @Published var shortcuts = ShortcutAction.defaults
+    /// The panel editor a shortcut asked to open.
+    @Published var panelEdit: PanelEdit?
+    /// The Settings tab shown when Settings opens.
+    @Published var settingsTab = "Projects"
     @Published var editingTitleID: Int64?
     /// A task waiting for the user to confirm its deletion.
     @Published var pendingDeleteID: Int64?
@@ -133,6 +139,7 @@ final class AppModel: ObservableObject {
         workloadStart = Self.workloadAnchor(today)
         reload()
         loadState()
+        loadShortcuts()
     }
 
     // MARK: - Loading and watching

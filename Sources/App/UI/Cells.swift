@@ -5,12 +5,14 @@ struct FieldCell: View {
     @EnvironmentObject var model: AppModel
     let task: TaskItem
     let field: CustomField
+    /// Each change above 0 opens the value's editor (a keyboard shortcut).
+    var openRequest = 0
 
     var body: some View {
         switch field.type {
-        case .select: SelectCell(task: task, field: field)
-        case .date: DateValueCell(task: task, field: field)
-        default: TextValueCell(task: task, field: field)
+        case .select: SelectCell(task: task, field: field, openRequest: openRequest)
+        case .date: DateValueCell(task: task, field: field, openRequest: openRequest)
+        default: TextValueCell(task: task, field: field, openRequest: openRequest)
         }
     }
 }
@@ -20,9 +22,10 @@ struct TextValueCell: View {
     @EnvironmentObject var model: AppModel
     let task: TaskItem
     let field: CustomField
+    var openRequest = 0
 
     var body: some View {
-        InlineText(value: task.fields[field.name] ?? "") {
+        InlineText(value: task.fields[field.name] ?? "", focusRequest: openRequest) {
             model.setField(task.id, field.name, nonEmpty($0))
         }
     }
@@ -32,6 +35,7 @@ struct SelectCell: View {
     @EnvironmentObject var model: AppModel
     let task: TaskItem
     let field: CustomField
+    var openRequest = 0
     @State private var open = false
 
     var body: some View {
@@ -50,6 +54,7 @@ struct SelectCell: View {
         .popover(isPresented: $open, arrowEdge: .bottom) {
             SelectFieldPopover(task: task, field: field) { open = false }
         }
+        .onChange(of: openRequest) { if $0 > 0 { open = true } }
     }
 }
 
@@ -85,6 +90,7 @@ struct PriorityPopover: View {
 struct PriorityCell: View {
     @EnvironmentObject var model: AppModel
     let task: TaskItem
+    var openRequest = 0
     @State private var open = false
 
     static var options: [(String, Int)] {
@@ -106,6 +112,7 @@ struct PriorityCell: View {
         .popover(isPresented: $open, arrowEdge: .bottom) {
             PriorityPopover(task: task) { open = false }
         }
+        .onChange(of: openRequest) { if $0 > 0 { open = true } }
     }
 }
 
@@ -180,6 +187,7 @@ struct SelectPopover: View {
 struct DueCell: View {
     @EnvironmentObject var model: AppModel
     let task: TaskItem
+    var openRequest = 0
     @State private var open = false
 
     var body: some View {
@@ -203,6 +211,7 @@ struct DueCell: View {
         .popover(isPresented: $open, arrowEdge: .bottom) {
             DatePopover(task: task)
         }
+        .onChange(of: openRequest) { if $0 > 0 { open = true } }
     }
 }
 
@@ -441,6 +450,7 @@ struct DateValueCell: View {
     @EnvironmentObject var model: AppModel
     let task: TaskItem
     let field: CustomField
+    var openRequest = 0
     @State private var open = false
 
     var body: some View {
@@ -461,6 +471,7 @@ struct DateValueCell: View {
         .popover(isPresented: $open, arrowEdge: .bottom) {
             DateFieldPopover(task: task, field: field) { open = false }
         }
+        .onChange(of: openRequest) { if $0 > 0 { open = true } }
     }
 }
 

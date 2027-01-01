@@ -172,17 +172,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         model?.startDraft(in: nil, atTop: true)
     }
 
-    /// Arrow keys, ⌥-arrows, ⌘Return, Delete and Escape act on the main window's tasks; other keys,
-    /// and keys typed into text, go on as usual.
+    /// Arrow keys, ⌥-arrows, ⌘Return, Escape and the single-key shortcuts act on the main window's tasks; other
+    /// keys, keys typed into text and the key being recorded in Settings › Shortcuts go on as usual.
     func handleKey(_ event: NSEvent) -> NSEvent? {
-        let handled = event.window === mainWindow && model?.handle(Self.keyAction(for: event)) == true
-        return handled ? nil : event
+        guard let model = model, event.window === mainWindow, !(event.window?.firstResponder is KeyCatcherView) else { return event }
+        return model.handle(Self.keyAction(for: event, shortcut: model.shortcutAction)) ? nil : event
     }
 
-    static func keyAction(for event: NSEvent) -> KeyAction? {
+    static func keyAction(for event: NSEvent, shortcut: (String) -> ShortcutAction? = { _ in nil }) -> KeyAction? {
         let flags = event.modifierFlags
-        return AppModel.keyAction(keyCode: event.keyCode, command: flags.contains(.command), option: flags.contains(.option),
-                                  editing: event.window?.firstResponder is NSText)
+        let editing = event.window?.firstResponder is NSText
+        let fixed = AppModel.keyAction(keyCode: event.keyCode, command: flags.contains(.command), option: flags.contains(.option),
+                                       editing: editing)
+        guard fixed == nil, !editing else { return fixed }
+        let key = AppModel.keyName(keyCode: event.keyCode, characters: event.characters, modifiers: flags)
+        return key.flatMap(shortcut).map(KeyAction.shortcut)
     }
 
     @objc func openSettings(_ sender: Any?) {

@@ -178,7 +178,6 @@ struct ModalLayer: View {
 
 struct SettingsSheet: View {
     @EnvironmentObject var model: AppModel
-    @State private var tab = "Projects"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -192,13 +191,14 @@ struct SettingsSheet: View {
                         .buttonStyle(PrimaryButtonStyle())
                         .keyboardShortcut(.defaultAction)
                 }
-                SegmentedChoice(options: ["Projects", "Fields", "Capacity"].map { ($0, $0) }, selection: $tab)
+                SegmentedChoice(options: ["Projects", "Fields", "Capacity", "Shortcuts"].map { ($0, $0) }, selection: $model.settingsTab)
                 Hairline()
                 ScrollView {
                     Group {
-                        switch tab {
+                        switch model.settingsTab {
                         case "Fields": FieldSettings()
                         case "Capacity": CapacitySettings()
+                        case "Shortcuts": ShortcutSettings()
                         default: ProjectSettings()
                         }
                     }
@@ -330,5 +330,86 @@ struct CapacitySettings: View {
         guard let day = Format.parseDay(dayOff) else { return }
         model.saveSettings(model.settings.adding(dayOff: day))
         dayOff = ""
+    }
+}
+
+/// Settings › Shortcuts: every single-key shortcut with its key. Click a key, then press the new one (Escape
+/// cancels); a key another action had moves here. The fixed keys are listed below.
+struct ShortcutSettings: View {
+    @EnvironmentObject var model: AppModel
+    @State private var recording: ShortcutAction?
+
+    static let fixed = "Always: ↑ ↓ select · ⌥↑ ⌥↓ move (manual order) · ⌘Return complete · Esc close · ⌘N new task · "
+        + "⌘1 ⌘2 ⌘3 views · ⇧⌘H completed · ⌘, settings"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Single keys that work while you are not typing. Click a key to change it.")
+                .foregroundColor(Theme.inkSoft)
+                .padding(.bottom, 8)
+            ForEach(ShortcutAction.allCases, id: \.self, content: row)
+            HStack {
+                Spacer()
+                Button("Reset to defaults") { model.resetShortcuts() }.buttonStyle(OutlineButtonStyle())
+            }
+            .padding(.top, 12)
+            Text(Self.fixed).font(.system(size: 11)).foregroundColor(Theme.inkSoft).padding(.top, 12)
+        }
+    }
+
+    func row(_ action: ShortcutAction) -> some View {
+        let key = model.shortcuts[action] ?? ""
+        return HStack {
+            Text(action.title)
+            Spacer()
+            ShortcutKeyButton(key: key, recording: recording == action,
+                              start: { recording = action }, caught: { caught($0, for: action) })
+            IconButton(symbol: "xmark", help: "Remove this shortcut") { model.setShortcut(action, "") }
+                .opacity(key.isEmpty ? 0 : 1)
+        }
+        .frame(height: 32)
+        .overlay(Hairline(), alignment: .bottom)
+    }
+
+    /// Escape stops recording; a usable key is saved; any other key (arrows, Return, ⌘…) beeps and waits.
+    func caught(_ event: NSEvent, for action: ShortcutAction) {
+        if model.record(action, keyCode: event.keyCode, characters: event.characters, modifiers: event.modifierFlags) {
+            recording = nil
+        } else {
+            NSSound.beep()
+        }
+    }
+}
+
+/// A shortcut's key as a key cap; while recording it asks for a key and takes the keyboard.
+struct ShortcutKeyButton: View {
+    let key: String
+    let recording: Bool
+    let start: () -> Void
+    let caught: (NSEvent) -> Void
+
+    var body: some View {
+        Button(action: start) {
+            if recording {
+                cap("Press a key…", design: .default, ink: Theme.accentInk, fill: Theme.accentSoft, edge: Theme.accent)
+            } else {
+                cap(key.isEmpty ? "–" : ShortcutAction.display(key), design: .monospaced, ink: Theme.badgeInk, fill: Theme.badge,
+                    edge: .clear)
+            }
+        }
+        .buttonStyle(ClickableButtonStyle())
+        .background(recording ? KeyCatcher(caught: caught) : nil)
+        .help(recording ? "Press the new key · Esc cancels" : "Click to change")
+    }
+
+    func cap(_ text: String, design: Font.Design, ink: Color, fill: Color, edge: Color) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .medium, design: design))
+            .foregroundColor(ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .frame(minWidth: 28)
+            .background(RoundedRectangle(cornerRadius: 5).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(edge))
     }
 }

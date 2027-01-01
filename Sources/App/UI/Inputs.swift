@@ -342,16 +342,33 @@ final class MenuTarget: NSObject {
 
 /// A button that opens a menu under the pointer. Style it like any button: `.buttonStyle(ToolbarButtonStyle())`.
 /// The items are built when it opens, so they always show the current state.
+/// `openRequest`: each change above 0 opens it from the keyboard, under the button.
 struct DropMenu<Label: View>: View {
     let items: () -> [MenuItem]
+    var openRequest = 0
     @ViewBuilder let label: Label
+    @State private var frame = CGRect.zero
 
     var body: some View {
         Button(action: open) { label }
+            .background(GeometryReader { proxy in Color.clear.onAppear { frame = proxy.frame(in: .global) }
+                .onChange(of: proxy.frame(in: .global)) { frame = $0 } })
+            .onChange(of: openRequest) { if $0 > 0 { openUnderButton() } }
     }
 
     func open() {
         MenuItem.menu(items()).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    func openUnderButton() {
+        MenuItem.menu(items()).popUp(positioning: nil, at: Self.screenPoint(under: frame, in: NSApp.keyWindow), in: nil)
+    }
+
+    /// The screen point under a button's bottom-left corner, from its frame in the window (top-left origin); the
+    /// pointer when there is no window.
+    static func screenPoint(under frame: CGRect, in window: NSWindow?) -> NSPoint {
+        guard let window = window else { return NSEvent.mouseLocation }
+        return window.convertPoint(toScreen: NSPoint(x: frame.minX, y: window.frame.height - frame.maxY))
     }
 }
 
@@ -453,12 +470,14 @@ struct TextArea: View {
     @Binding var text: String
     var height: CGFloat = 60
     var autofocus = false
+    /// Each change above 0 takes the focus (a keyboard shortcut).
+    var focusRequest = 0
     var focusChanged: (Bool) -> Void = { _ in }
     @State private var focused = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            TextAreaField(text: $text, autofocus: autofocus) { focused = $0; focusChanged($0) }
+            TextAreaField(text: $text, autofocus: autofocus, focusRequest: focusRequest) { focused = $0; focusChanged($0) }
             if text.isEmpty {
                 Text(placeholder).foregroundColor(Theme.inkFaint).allowsHitTesting(false)
             }
@@ -477,6 +496,8 @@ struct WrappingInput: View {
     var size: CGFloat = 13
     var weight = NSFont.Weight.regular
     var autofocus = false
+    /// Each change above 0 takes the focus (a keyboard shortcut).
+    var focusRequest = 0
     var submit: () -> Void = {}
     var focusChanged: (Bool) -> Void = { _ in }
 
@@ -489,7 +510,7 @@ struct WrappingInput: View {
             .opacity(0)
             .overlay(
                 ZStack(alignment: .topLeading) {
-                    TextAreaField(text: $text, autofocus: autofocus, font: .systemFont(ofSize: size, weight: weight), singleLine: true,
+                    TextAreaField(text: $text, autofocus: autofocus, focusRequest: focusRequest, font: .systemFont(ofSize: size, weight: weight), singleLine: true,
                                   submit: submit, focusChanged: focusChanged)
                     if text.isEmpty {
                         Text(placeholder).font(.system(size: size, weight: Font.Weight(weight))).foregroundColor(Theme.inkFaint)
@@ -511,6 +532,8 @@ extension Font.Weight {
 struct TextAreaField: NSViewRepresentable {
     @Binding var text: String
     var autofocus = false
+    /// Each change above 0 takes the focus; the value it was made with does not.
+    var focusRequest = 0
     var font = NSFont.systemFont(ofSize: 13)
     /// Return submits instead of starting a new line, and pasted line breaks become spaces.
     var singleLine = false
@@ -521,6 +544,7 @@ struct TextAreaField: NSViewRepresentable {
         let coordinator = Coordinator(text: $text, focusChanged: focusChanged)
         coordinator.singleLine = singleLine
         coordinator.submit = submit
+        coordinator.focusRequest = focusRequest
         return coordinator
     }
 
@@ -543,7 +567,12 @@ struct TextAreaField: NSViewRepresentable {
         context.coordinator.text = $text
         context.coordinator.focusChanged = focusChanged
         context.coordinator.submit = submit
-        Self.sync(Self.textView(of: scroll, font: font), to: text)
+        let view = Self.textView(of: scroll, font: font)
+        Self.sync(view, to: text)
+        if focusRequest > 0, focusRequest != context.coordinator.focusRequest {
+            context.coordinator.focusRequest = focusRequest
+            DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
+        }
     }
 
     /// The scroll view's text view, styled for the palette.
@@ -573,6 +602,8 @@ struct TextAreaField: NSViewRepresentable {
         var focusChanged: (Bool) -> Void
         var singleLine = false
         var submit: () -> Void = {}
+        /// The last focus request acted on.
+        var focusRequest = 0
 
         init(text: Binding<String>, focusChanged: @escaping (Bool) -> Void) {
             self.text = text
@@ -656,6 +687,8 @@ struct InlineText: View {
     var struck = false
     /// When given, a click runs it (opens the task) and only a double click edits.
     var open: (() -> Void)?
+    /// Each change above 0 starts editing (a keyboard shortcut).
+    var focusRequest = 0
     let commit: (String) -> Void
     @State private var editing = false
     @State private var text = ""
@@ -677,6 +710,7 @@ struct InlineText: View {
             }
         }
         .font(font)
+        .onChange(of: focusRequest) { if $0 > 0 { start() } }
     }
 
     func start() {
@@ -696,3 +730,36 @@ struct InlineText: View {
     }
 }
 
+
+/// Takes the keyboard while a shortcut is being recorded and hands over the next key press. The app's own key
+/// handling lets every key through to it (see `AppDelegate.handleKey`).
+struct KeyCatcher: NSViewRepresentable {
+    let caught: (NSEvent) -> Void
+
+    func makeNSView(context: Context) -> KeyCatcherView {
+        let view = KeyCatcherView()
+        view.caught = caught
+        return view
+    }
+
+    func updateNSView(_ view: KeyCatcherView, context: Context) {
+        view.caught = caught
+    }
+}
+
+final class KeyCatcherView: NSView {
+    var caught: (NSEvent) -> Void = { _ in }
+
+    override var acceptsFirstResponder: Bool {
+        true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.makeFirstResponder(self)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        caught(event)
+    }
+}

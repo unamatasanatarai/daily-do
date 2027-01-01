@@ -185,11 +185,12 @@ Each view remembers its own grouping, sort, filters, columns and collapsed secti
 
 ### 3.4 Settings
 
-Opened by the cog or ⌘,. Drawn inside the window (520 × 520 pt) over a dimmed backdrop; Esc, a backdrop click or Done close it. Three tabs:
+Opened by the cog or ⌘,. Drawn inside the window (520 × 520 pt) over a dimmed backdrop; Esc, a backdrop click or Done close it. Four tabs:
 
 - **Projects:** per project a colour square (menu of the 15 project colours), the name (click to rename), “N open”, and delete (asks first: “Its tasks stay, without a project.”). Then a “New project” field with Add project; Return adds and keeps the cursor there.
 - **Fields:** each field with its type icon, name and Edit…, then Add field. The field editor (400 pt wide) replaces the tabs: name, type (Single-select, Date, Text, Number) and, for single-select, the options, each with a colour dot menu and a name, reorderable, plus Add option. Delete field… asks first: “Every task loses its ‹field› value.”
 - **Capacity:** hours per working day (number field), working days (Mon–Sun toggles), days off (DD.MM.YYYY field, Add day off, a list with × each).
+- **Shortcuts:** every single-key shortcut (section 10.2), one row each: its name, its key as a key cap (click to record a new one) and × to remove it; Reset to defaults; then the fixed keys in small grey text. ? opens Settings on this tab.
 
 **Name prompt** (320 pt): one field and Cancel / Save, used for New project, Rename project, New section and Rename section.
 
@@ -666,7 +667,6 @@ Keys on the selected task work only while no text is being edited; while Setting
 | Keys | Action |
 | --- | --- |
 | ⌘N | New task (at the top of the first section) |
-| / | Focus the search field |
 | ⌘1 / ⌘2 / ⌘3 | List / Board / Workload |
 | ⇧⌘H | Show or hide completed tasks |
 | ⌘R | Reload from the database |
@@ -674,13 +674,36 @@ Keys on the selected task work only while no text is being edited; while Setting
 | ↑ ↓ | Select the task above or below, across sections (the first when none is selected) |
 | ⌥↑ ⌥↓ | Move the selected task up or down (Manual sort only) |
 | ⌘Return | Complete or reopen the selected task; in the composer, post the comment |
-| Delete or Forward Delete | Delete the selected task, after confirming |
 | Esc | Closes the newest thing first: the field editor (back to Settings), Settings or a name prompt, a popover, a new-task row, editing (text restored), then the detail panel |
 | Return | Save the text being edited; in a new-task row, save and open another |
 | ⌘Q twice within 2 s | Quit |
 | ⌘O / ⌘W / ⌘M | Open, close, minimise the window |
 
-### 10.2 Mouse
+### 10.2 Single-key shortcuts
+
+One key each, no modifiers; they work only while no text is being edited and no Settings window or prompt is open. Every key can be changed or removed in **Settings › Shortcuts**: click the key cap (it turns lavender and reads “Press a key…”), press the new key; Esc cancels, and keys the app keeps (arrows, Return, Tab, Esc, anything with ⌘ ⌃ ⌥) beep and keep waiting. A key another action had moves to the new one, leaving the old one unbound (“–”). × removes a key; “Reset to defaults” puts them all back. Shift makes a key of its own (“C” is not “c”); Delete and Forward Delete are one key, shown “⌫”; the space bar shows as “Space”. The keys are saved in the database’s settings table (`shortcuts`, JSON of action → key); actions added later start with their default.
+
+| Default | Action | Needs a selected task |
+| --- | --- | --- |
+| c | New task (at the top of the first section) | – |
+| / | Focus the search field | – |
+| j / k | Select the next / previous task | – |
+| x | Complete or reopen | yes |
+| ⌫ | Delete, after confirming | yes |
+| e | Rename: focuses the panel’s title | yes |
+| d | Opens the panel’s due date | yes |
+| h | Edits the panel’s estimate | yes |
+| p | Opens the panel’s priority | yes |
+| s | Opens the Status field (a select field named Status, else the first select field) | yes |
+| g | Opens the panel’s project menu under it | yes |
+| m | Focuses the comment box | yes |
+| y | Copies the task ID | yes |
+| t | Workload only: scroll to today | – |
+| ? | Opens Settings › Shortcuts | – |
+
+Keys that edit open the editor in the task panel (shown for the selected task in every view); each press opens it again.
+
+### 10.3 Mouse
 
 | Target | Click | Double click | Drag | Right-click | Cursor |
 | --- | --- | --- | --- | --- | --- |
