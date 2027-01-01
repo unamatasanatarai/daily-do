@@ -1045,10 +1045,7 @@ struct FormatBarView: View {
                 .help(FormatBar.actions[index].help)
             }
         }
-        .padding(3)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
-        .shadow(color: Color.black.opacity(0.08), radius: 4, y: 1)
+        .padding(.vertical, 2)
         .fixedSize()
     }
 }

@@ -367,24 +367,27 @@ struct TextArea: View {
     @StateObject private var toolbar = FormatToolbarState()
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            TextAreaField(text: $text, autofocus: autofocus, focusRequest: focusRequest, rich: true, openURL: { openURL($0) },
-                          toolbar: toolbar) {
-                focused = $0
-                focusChanged($0)
+        VStack(alignment: .leading, spacing: 4) {
+            // While editing, the formatting toolbar is the box's top row, over a hairline.
+            if toolbar.editing {
+                FormatToolbar(state: toolbar).fixedSize().padding(.leading, -4)
+                Hairline()
             }
-            if text.isEmpty {
-                Text(placeholder).foregroundColor(Theme.inkFaint).allowsHitTesting(false)
+            ZStack(alignment: .topLeading) {
+                TextAreaField(text: $text, autofocus: autofocus, focusRequest: focusRequest, rich: true, openURL: { openURL($0) },
+                              toolbar: toolbar) {
+                    focused = $0
+                    focusChanged($0)
+                }
+                if text.isEmpty {
+                    Text(placeholder).foregroundColor(Theme.inkFaint).allowsHitTesting(false)
+                }
             }
+            .frame(height: height)
         }
         .font(.system(size: 13))
-        .frame(height: height)
         .modifier(InputFrame(boxed: true, focused: focused))
-        // While editing, the formatting toolbar sits just above the box, right-aligned, over what is there.
-        .overlay(toolbar.editing ? FormatToolbar(state: toolbar).fixedSize().offset(y: -Self.toolbarLift) : nil, alignment: .topTrailing)
     }
-
-    static let toolbarLift: CGFloat = 34
 }
 
 /// A one-line value (a task title) that wraps as it is typed and grows to fit, in the given font. Return saves and
