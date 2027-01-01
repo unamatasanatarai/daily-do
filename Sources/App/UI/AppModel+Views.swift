@@ -39,7 +39,8 @@ extension AppModel {
 
     func loadViews() {
         let saved = (try? store.setting("views")).flatMap { $0 }.flatMap { try? JSONDecoder().decode([SavedView].self, from: Data($0.utf8)) }
-        views = Self.complete(saved ?? SavedView.defaults)
+        // Names saved before the length limit are cut to it.
+        views = Self.complete(saved ?? SavedView.defaults).map { SavedView(id: $0.id, name: SavedView.clip($0.name), kind: $0.kind) }
         if !views.contains(where: { $0.id == viewID }) {
             viewID = views[0].id
         }
@@ -64,17 +65,10 @@ extension AppModel {
         loadState()
     }
 
-    /// Shows the view (this one when nil) with the default layout: no filters, sort or grouping of its own.
-    /// Like any change it shows Save, unless the saved layout already is the default.
-    func resetView(_ id: String? = nil) {
-        viewID = id ?? viewID
-        state = ViewState()
-    }
-
     /// A new view with the layout on screen, right after this one; this view goes back to how it was saved.
     /// Its layout is saved for this project and for all projects, so other projects start from it too.
     func saveViewAsNew(_ name: String) {
-        guard let name = nonEmpty(name) else { return }
+        guard let name = nonEmpty(SavedView.clip(name)) else { return }
         let layout = state
         let view = SavedView(id: UUID().uuidString, name: name, kind: mode)
         drafts[stateKey] = nil
@@ -103,7 +97,7 @@ extension AppModel {
 
     /// A new view of that kind with the default layout, at the end.
     func createView(_ kind: ViewMode, name: String) {
-        guard let name = nonEmpty(name) else { return }
+        guard let name = nonEmpty(SavedView.clip(name)) else { return }
         insert(SavedView(id: UUID().uuidString, name: name, kind: kind), after: views[views.count - 1].id)
     }
 
@@ -115,7 +109,7 @@ extension AppModel {
     }
 
     func renameView(_ id: String, to name: String) {
-        guard let name = nonEmpty(name), let index = views.firstIndex(where: { $0.id == id }) else { return }
+        guard let name = nonEmpty(SavedView.clip(name)), let index = views.firstIndex(where: { $0.id == id }) else { return }
         views[index].name = name
         saveViews()
     }

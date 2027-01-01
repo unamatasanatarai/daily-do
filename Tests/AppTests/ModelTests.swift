@@ -542,7 +542,7 @@ enum ModelTests {
             }
         }
 
-        test("Edits stay unsaved until Save; Reset to defaults; the dot follows the edits") {
+        test("Edits stay unsaved until Save; the dot follows the edits") {
             try UITests.withModel { model, _ in
                 let list = model.currentView
                 try expect(!model.hasUnsavedChanges && !model.isEdited(list))
@@ -553,16 +553,8 @@ enum ModelTests {
                 try expect(!model.hasUnsavedChanges && model.isEdited(list), "the dot stays while another tab shows")
                 model.mode = .list
                 try expectEqual(model.state.grouping, "project")
-                model.mode = .board
-                model.resetView(list.id)
-                try expectEqual(model.currentView, list)
-                try expectEqual(model.state.grouping, "field:Status")
-                try expect(!model.isEdited(list), "the defaults are what is saved, so nothing to save")
-                model.setSort("due")
-                model.saveView()
-                model.resetView()
-                try expect(model.hasUnsavedChanges && model.state == ViewState(), "a reset shows Save")
-                model.saveView()
+                model.setGrouping(.field("Status"))
+                try expect(!model.isEdited(list))
                 model.setGrouping(.project)
                 model.setGrouping(.field("Status"))
                 try expect(!model.hasUnsavedChanges, "an edit back to the saved layout is none")
@@ -653,13 +645,23 @@ enum ModelTests {
                 try expectEqual(NamePrompt.newView(.workload).title, "New workload view")
                 try expectEqual(NamePrompt.renameView(byDue).title, "Rename view")
                 try expectEqual(NamePrompt.saveViewAs(byDue).title, "Save as new view")
-                try expectEqual(SavedView.short("Sprint"), "Sprint")
-                try expectEqual(SavedView.short("gaflkjasfklhfadskljadsfkljahsdf adfsksf"), "gaflkjasfklhfadskljadsf…")
+                try expect(SavedView.clip("to do tomorrow next day") == "to do tomorrow next day")
+                try expectEqual(SavedView.clip("gaflkjasfklhfadskljadsfkljahsdf adfsksf"), "gaflkjasfklhfadskljadsfk")
+                try expectEqual(NamePrompt.renameView(byDue).maxLength, 24)
+                try expectEqual(NamePrompt.newView(.list).limit("0123456789012345678901234567"), "012345678901234567890123")
+                try expectEqual(NamePrompt.newProject.limit("0123456789012345678901234567"), "0123456789012345678901234567")
+                try expect(NamePrompt.newProject.maxLength == nil && NamePrompt.renameProject("Work").maxLength == nil)
+                model.submit(.newView(.list), "gaflkjasfklhfadskljadsfkljahsdf adfsksf")
+                try expectEqual(model.currentView.name, "gaflkjasfklhfadskljadsfk")
+                model.submit(.renameView(model.currentView), "an even longer name than twenty-four")
+                try expectEqual(model.currentView.name, "an even longer name than")
+                try model.store.setSetting("views", #"[{"id":"L","name":"a name saved before the limit existed","kind":"List"}]"#)
+                try expectEqual(AppModel(store: model.store, today: model.today).views[0].name, "a name saved before the")
                 try expectEqual(ViewMode.allCases.map(\.icon), ["list.bullet", "rectangle.split.3x1", "chart.bar.xaxis"])
                 // All fit: every tab. Too many: the current one always, then others from the left while they fit.
                 try expectEqual(ViewTabs.shown([80, 80, 80], current: 2), [0, 1, 2])
-                try expectEqual(ViewTabs.shown([200, 100, 100, 100, 100], current: 4), [0, 4])
-                try expectEqual(ViewTabs.shown([300, 100, 100, 100], current: 0), [0])
+                try expectEqual(ViewTabs.shown([200, 100, 100, 100, 100], current: 4), [0, 1, 4])
+                try expectEqual(ViewTabs.shown([300, 100, 100, 100], current: 0), [0, 1])
             }
         }
     }

@@ -182,16 +182,16 @@ struct Toolbar: View {
     }
 }
 
-/// Every view as a tab with its kind's icon, as many as fit in `budget`; the rest are in "N more ˅". The view on
+/// Every view as a tab with its kind's icon, as many as fit in `budget`; the rest are under "⋯". The view on
 /// screen always has a tab. Then "+" for a new view. A tab with unsaved changes has a dot; right-click renames,
-/// resets or removes it.
+/// moves or removes it.
 struct ViewTabs: View {
     @EnvironmentObject var model: AppModel
     /// Each tab's width, measured from hidden copies of every tab.
     @State private var widths: [String: CGFloat] = [:]
     static let budget = 480.0
-    /// Room kept for "N more ˅".
-    static let moreWidth = 84.0
+    /// Room kept for the "⋯" of the views that do not fit.
+    static let moreWidth = 32.0
 
     var body: some View {
         let current = model.views.firstIndex { $0.id == model.viewID } ?? 0
@@ -201,13 +201,10 @@ struct ViewTabs: View {
             ForEach(shown.map { model.views[$0] }) { ViewTab(view: $0) }
             if !hidden.isEmpty {
                 DropMenu(items: { hidden.map { view in .action(view.name) { model.viewID = view.id } } }) {
-                    HStack(spacing: 4) {
-                        Text("\(hidden.count) more")
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-                    }
+                    Image(systemName: "ellipsis")
                 }
-                .buttonStyle(ToolbarButtonStyle())
-                .help(hidden.map(\.name).joined(separator: ", "))
+                .buttonStyle(IconButtonStyle())
+                .help("More views: " + hidden.map(\.name).joined(separator: ", "))
             }
             DropMenu(items: newViewItems) { Image(systemName: "plus") }
                 .buttonStyle(IconButtonStyle())
@@ -263,7 +260,7 @@ struct ViewTabWidthsKey: PreferenceKey {
     }
 }
 
-/// A tab's kind icon, its name (long ones cut with "…") and the unsaved-changes dot.
+/// A tab's kind icon, its whole name and the unsaved-changes dot.
 struct ViewTabLabel: View {
     let view: SavedView
     let edited: Bool
@@ -271,7 +268,7 @@ struct ViewTabLabel: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: view.kind.icon).font(.system(size: 10.5)).foregroundColor(Theme.inkSoft)
-            Text(SavedView.short(view.name)).lineLimit(1)
+            Text(view.name).lineLimit(1)
             if edited {
                 Circle().fill(Theme.accent).frame(width: 6, height: 6)
             }
@@ -290,8 +287,6 @@ struct ViewTab: View {
         .help("\(view.name) · \(view.kind.rawValue)" + (model.isEdited(view) ? " · unsaved changes" : ""))
         .contextMenu {
             Button("Rename…") { model.namePrompt = .renameView(view) }
-            Button("Reset to defaults") { model.resetView(view.id) }
-            Divider()
             Button("Move left") { model.moveView(view.id, by: -1) }
                 .disabled(model.views.first?.id == view.id)
             Button("Move right") { model.moveView(view.id, by: 1) }
@@ -309,8 +304,7 @@ struct ViewTab: View {
     }
 }
 
-/// Shown while the view on screen has changes: Save keeps them in this view; ˅ offers Save as new view… and
-/// Reset to defaults.
+/// Shown while the view on screen has changes: Save keeps them in this view; ˅ offers Save as new view….
 struct SaveViewButton: View {
     @EnvironmentObject var model: AppModel
 
@@ -336,9 +330,7 @@ struct SaveViewButton: View {
     }
 
     func items() -> [MenuItem] {
-        [.action("Save as new view…") { model.namePrompt = .saveViewAs(model.currentView) },
-         .divider,
-         .action("Reset to defaults") { model.resetView() }]
+        [.action("Save as new view…") { model.namePrompt = .saveViewAs(model.currentView) }]
     }
 }
 

@@ -21,9 +21,12 @@ struct SavedView: Codable, Equatable, Identifiable {
 
     static let defaults = ViewMode.allCases.map { SavedView(id: $0.rawValue, name: $0.rawValue, kind: $0) }
 
-    /// A name short enough for a tab: at most 24 characters, else cut with "…".
-    static func short(_ name: String) -> String {
-        name.count > 24 ? name.prefix(23).trimmingCharacters(in: .whitespaces) + "…" : name
+    /// The longest view name: what a tab shows whole ("to do tomorrow next day" fits). The name prompt stops
+    /// typing there, so a tab never cuts a name.
+    static let maxName = 24
+
+    static func clip(_ name: String) -> String {
+        name.prefix(maxName).trimmingCharacters(in: .whitespaces)
     }
 }
 
@@ -552,6 +555,16 @@ enum NamePrompt: Identifiable, Equatable {
 
     var id: String {
         title + initial
+    }
+
+    /// View names have a length limit; project and section names do not.
+    var maxLength: Int? {
+        viewTitle.isEmpty ? nil : SavedView.maxName
+    }
+
+    /// What the name field keeps of the typed text: all of it, or up to the limit.
+    func limit(_ text: String) -> String {
+        maxLength.map { String(text.prefix($0)) } ?? text
     }
 
     var title: String {

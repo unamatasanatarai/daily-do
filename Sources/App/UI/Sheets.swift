@@ -164,13 +164,14 @@ struct NameSheet: View {
 
     init(prompt: NamePrompt) {
         self.prompt = prompt
-        _text = State(initialValue: prompt.initial)
+        _text = State(initialValue: prompt.limit(prompt.initial))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(prompt.title).font(.system(size: 16, weight: .semibold))
             TextInput(placeholder: "Name", text: $text, autofocus: true) { model.submit(prompt, text) }
+                .onChange(of: text) { text = prompt.limit($0) }
             HStack {
                 Spacer()
                 Button("Cancel") { model.namePrompt = nil }
