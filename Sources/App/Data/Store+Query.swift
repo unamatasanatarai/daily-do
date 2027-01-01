@@ -1,7 +1,7 @@
 import Foundation
 
 enum TaskSort: String, CaseIterable {
-    case position, due, priority, updated, created, start, completed, name, estimate, project
+    case position, due, updated, created, start, completed, name, project
 }
 
 /// What `listTasks` returns. Every set property must match; `query` matches words anywhere in the task.
@@ -9,7 +9,6 @@ struct TaskFilter {
     var query: String?
     var project: String?
     var completed: Bool?
-    var priority: Priority?
     var blocked: Bool?
     /// Field name to wanted value, both compared ignoring case.
     var fields: [String: String] = [:]
@@ -63,7 +62,6 @@ extension Store {
 
     static func matchesState(_ task: TaskItem, _ filter: TaskFilter) -> Bool {
         wanted(filter.completed) { $0 == task.completed }
-            && wanted(filter.priority) { $0 == task.priority }
             && wanted(filter.blocked) { $0 == task.isBlocked }
             && wanted(filter.project) { task.project?.caseInsensitiveCompare($0) == .orderedSame }
     }
@@ -104,7 +102,6 @@ extension Store {
         switch sort {
         case .position: return tasks
         case .due: return tasks.sorted { ($0.dueDate ?? "~", $0.position) < ($1.dueDate ?? "~", $1.position) }
-        case .priority: return tasks.sorted { ($1.priority.rawValue, $0.position) < ($0.priority.rawValue, $1.position) }
         case .updated: return tasks.sorted { $0.updatedAt > $1.updatedAt }
         case .created: return tasks.sorted { $0.id < $1.id }
         default: return sortedByValue(tasks, sort)
@@ -121,7 +118,6 @@ extension Store {
         case .start: return task.startDate ?? task.dueDate
         case .completed: return task.completedAt
         case .name: return task.title.lowercased()
-        case .estimate: return task.estimateHours.map { String(format: "%012.3f", $0) }
         default: return task.project?.lowercased()
         }
     }

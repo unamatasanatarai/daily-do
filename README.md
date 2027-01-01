@@ -26,7 +26,7 @@ projects, or one) and a settings cog, and a detail panel beside the view (over i
 once: projects (add, rename, recolour from 15 warm pastels, delete), fields (add, edit options and colours, delete) and capacity
 (hours per day, working days, days off).
 
-- **List**: a table with Name, Due date, Estimate (hours, "6h"), Priority, Project and one column per custom field;
+- **List**: a table with Name, Due date, Project and one column per custom field (Status, Priority and Estimate come seeded);
   pick the ones to show from the "+" after the last column (only Name is required), including the read-only
   Blocked by, Blocking, Created on, Last modified on and Completed on. A click on a title opens the task, a double
   click renames it. Paste several lines into a new task row to add one task per line. Every cell
@@ -35,8 +35,8 @@ once: projects (add, rename, recolour from 15 warm pastels, delete), fields (add
 right-click it to group, sort or hide. Rows sit in collapsible sections
   (the options of the grouped field, or projects); drag rows between sections and sections to reorder them.
   *Add task* rows let you type one task after another.
-- **Board**: one column per section, with task count and hours. Cards show priority and field chips, the due date,
-  an estimate badge, an hourglass when blocked and the comment count. Drag cards and columns; *Add section* at the end.
+- **Board**: one column per section, with task count and hours. Cards show field chips, the due date,
+  an hours badge, an hourglass when blocked and the comment count. Drag cards and columns; *Add section* at the end.
 - **Workload**: a timeline without ends (Days large/small, Weeks, Months; ‹ Today ›; scroll sideways for as
   long as you like, and drag a bar to an edge to carry it further). The *Total Estimate* row charts hours per
   day against capacity (mint, then butter from 80 %, rose above 100 %); hover a day for hours by project and what is
@@ -55,7 +55,7 @@ Dates are always shown and typed as DD.MM.YYYY. Filter, Sort and Group are in ev
 as a tinted pill with its own ×.
 
 *Filter* (completed: hide / last 7 days / all; due dates; blocked only; field values), *Sort* (manual, start, due,
-created, modified, completed, name, estimate, priority, project or any field; click again to reverse) and *Groups*
+created, modified, completed, name, project or any field; click again to reverse) and *Groups*
 are remembered per project and view. *Search* (press /) sits left of Filter: as you type, every view narrows to the tasks whose title contains it (case and accents ignored), and sections without a match step aside; Return keeps it, Esc or × clears it. Changes made by your AI assistant appear within a second.
 
 Single keys work while you are not typing, and each one can be changed (or removed) in **Settings › Shortcuts**.
@@ -91,11 +91,9 @@ The fixed keys:
 | ID | `DD-12`. Everywhere also accepts `12` or `dd-12` |
 | Title, description | |
 | Completed | Open or complete, like Asana. **Not** tied to Status |
-| Priority | none, low, medium, high, urgent |
 | Project | One per task; created on first use |
 | Due date | One `due_date`, or a range from `start_date` to `due_date` |
-| Estimate | `estimate_hours`, spread evenly over the date range in the workload |
-| Custom fields | Your own fields of type text, number, select or date. **Status** is a select field seeded with *To do, In progress, Waiting, Done*; rename, reorder or add options freely. Number fields can show a prefix or suffix (£12, $12, 12 zł). Each field is used in every project, or only in the projects you pick |
+| Custom fields | Your own fields of type text, number, select or date. Three come seeded: **Status** (*To do, In progress, Waiting, Done*), **Priority** (*Urgent, High, Medium, Low*) and **Estimate** (hours, shown as "6h"); rename, reorder, delete or add freely. The workload adds up Estimate, spread evenly over each task's date range (Settings › Capacity can pick another number field). Number fields can show a prefix or suffix (£12, $12, 12 zł). Each field is used in every project, or only in the projects you pick |
 | Blocks / blocked by | "DD-2 blocks DD-4". A task is *blocked* while any task blocking it is still open. Cycles are refused |
 | Comments | Each one records who wrote it: you, the AI or the CLI |
 
@@ -151,7 +149,7 @@ The same tools work from a shell, which also suits agents that prefer commands t
 ```sh
 sudo ln -s '/Applications/Daily Do!.app/Contents/MacOS/DayDo' /usr/local/bin/daydo
 
-daydo add "Write report" priority=high start_date=2027-01-11 due_date=2027-01-15 estimate_hours=10 project=Work
+daydo add "Write report" start_date=2027-01-11 due_date=2027-01-15 project=Work 'fields={"Priority":"High","Estimate":"10"}'
 daydo update DD-4 'fields={"Status":"In progress"}'
 daydo search invoice
 daydo link blocker=DD-2 blocked=DD-4

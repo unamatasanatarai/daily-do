@@ -6,7 +6,7 @@ final class Store {
     /// Who changes made through this store are recorded as: `me` in the app, `ai` over MCP, `cli` in a shell.
     var author = "me"
 
-    static let schemaVersion: Int64 = 3
+    static let schemaVersion: Int64 = 4
 
     init(path: String) throws {
         db = try SQLiteDatabase(path: path)
@@ -32,12 +32,57 @@ final class Store {
     private func migrate() throws {
         let version = try db.query("PRAGMA user_version").first?.int("user_version") ?? 0
         guard version < Self.schemaVersion else { return }
+        let steps: [() throws -> Void] = [{ try self.db.execute(Self.schemaV1) }, { try self.db.execute(Self.schemaV2) },
+                                          { try self.db.execute(Self.schemaV3) }, migrateBuiltIns]
         try db.transaction {
-            for (index, step) in [Self.schemaV1, Self.schemaV2, Self.schemaV3].enumerated() where index >= version {
-                try db.execute(step)
+            for (index, step) in steps.enumerated() where index >= version {
+                try step()
             }
             try db.execute("PRAGMA user_version = \(Self.schemaVersion)")
         }
+    }
+
+    /// Schema v4: Priority and Estimate stop being built in and become custom fields like Status, so a project
+    /// that does not need them can leave them out. "Priority" is a select field (Urgent, High, Medium, Low, in
+    /// the colours they had); "Estimate" a number field shown with "h", and the workload's hours field. Every
+    /// task keeps its values; the old columns go. A field already using either name keeps it, and the new one
+    /// gets " (built-in)" added.
+    private func migrateBuiltIns() throws {
+        let priority = try addField(Self.freeName("Priority", try fieldNames()), type: "select", options: Self.priorityOptions)
+        try db.run("""
+            INSERT INTO field_values (task_id, field_id, value)
+            SELECT id, ?, CASE priority WHEN 4 THEN 'Urgent' WHEN 3 THEN 'High' WHEN 2 THEN 'Medium' ELSE 'Low' END
+            FROM tasks WHERE priority > 0
+            """, [priority])
+        let estimate = try addField(Self.freeName("Estimate", try fieldNames()), type: "number", suffix: "h")
+        try db.run("""
+            INSERT INTO field_values (task_id, field_id, value)
+            SELECT id, ?, CASE WHEN estimate_hours = CAST(estimate_hours AS INTEGER)
+                THEN CAST(CAST(estimate_hours AS INTEGER) AS TEXT) ELSE CAST(estimate_hours AS TEXT) END
+            FROM tasks WHERE estimate_hours IS NOT NULL
+            """, [estimate])
+        try db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('hours_field', ?)", [String(estimate)])
+        try db.execute("ALTER TABLE tasks DROP COLUMN priority; ALTER TABLE tasks DROP COLUMN estimate_hours;")
+    }
+
+    static let priorityOptions = #"[{"name":"Urgent","color":5},{"name":"High","color":2},{"name":"Medium","color":4},{"name":"Low","color":3}]"#
+
+    private func fieldNames() throws -> [String] {
+        try db.query("SELECT name FROM fields").map { $0.string("name") }
+    }
+
+    /// The name, or the name with " (built-in)" when a field already has it.
+    static func freeName(_ name: String, _ taken: [String]) -> String {
+        taken.contains { $0.caseInsensitiveCompare(name) == .orderedSame } ? name + " (built-in)" : name
+    }
+
+    /// A field added by a migration, last in order; its id.
+    private func addField(_ name: String, type: String, options: String = "[]", suffix: String = "") throws -> Int64 {
+        try db.run("""
+            INSERT INTO fields (name, type, options, position, suffix)
+            VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM fields), ?)
+            """, [name, type, options, suffix])
+        return db.lastInsertID
     }
 
     /// Number fields' prefix and suffix, and the projects a field is used in (a JSON list of project ids; NULL
@@ -204,7 +249,7 @@ final class Store {
         }
     }
 
-    /// "Copy of …": everything the original has (description, priority, project, dates, estimate, fields),
+    /// "Copy of …": everything the original has (description, project, dates, fields),
     /// right after it. Comments, relations and completion stay with the original.
     func duplicateTask(_ id: Int64) throws -> TaskItem {
         try copyTask(id, titlePrefix: "Copy of ")
@@ -231,11 +276,9 @@ final class Store {
     static func copied(_ original: TaskItem) -> TaskChanges {
         var changes = TaskChanges()
         changes.description = original.description
-        changes.priority = original.priority
         changes.project = .some(original.project)
         changes.startDate = .some(original.startDate)
         changes.dueDate = .some(original.dueDate)
-        changes.estimateHours = .some(original.estimateHours)
         changes.fields = original.fields.mapValues { Optional($0) }
         return changes
     }
@@ -278,9 +321,6 @@ final class Store {
             task.completed = completed
             task.completedAt = completed ? Day.timestamp() : nil
         }
-        if let priority = changes.priority {
-            task.priority = priority
-        }
     }
 
     static func applySchedule(_ changes: TaskChanges, to task: inout TaskItem) {
@@ -289,9 +329,6 @@ final class Store {
         }
         if let due = changes.dueDate {
             task.dueDate = nonEmpty(due)
-        }
-        if let estimate = changes.estimateHours {
-            task.estimateHours = estimate
         }
     }
 
@@ -302,7 +339,6 @@ final class Store {
             }
         }
         try validateRange(task)
-        try validateEstimate(task)
     }
 
     private static func validateRange(_ task: TaskItem) throws {
@@ -312,20 +348,14 @@ final class Store {
         }
     }
 
-    private static func validateEstimate(_ task: TaskItem) throws {
-        if let estimate = task.estimateHours, !(0...10_000).contains(estimate) {
-            throw AppError("estimate_hours must be between 0 and 10000")
-        }
-    }
-
     private func save(_ task: TaskItem) throws {
         let projectID = try task.project.map(projectID(forName:))
         try db.run("""
-            UPDATE tasks SET title = ?, description = ?, completed = ?, priority = ?, project_id = ?,
-                start_date = ?, due_date = ?, estimate_hours = ?, completed_at = ?, updated_at = ?
+            UPDATE tasks SET title = ?, description = ?, completed = ?, project_id = ?,
+                start_date = ?, due_date = ?, completed_at = ?, updated_at = ?
             WHERE id = ?
-            """, [task.title, task.description, task.completed, task.priority.rawValue, projectID,
-                  task.startDate, task.dueDate, task.estimateHours, task.completedAt, Day.timestamp(), task.id])
+            """, [task.title, task.description, task.completed, projectID,
+                  task.startDate, task.dueDate, task.completedAt, Day.timestamp(), task.id])
     }
 
     private func loadTasks(where clause: String, _ params: [SQLBindable?]) throws -> [TaskItem] {
@@ -345,11 +375,9 @@ final class Store {
             title: row.string("title"),
             description: row.string("description"),
             completed: row.int("completed") != 0,
-            priority: Priority(rawValue: Int(row.int("priority"))) ?? .none,
             project: row.text("project_name"),
             startDate: row.text("start_date"),
             dueDate: row.text("due_date"),
-            estimateHours: row.double("estimate_hours"),
             position: row.number("position"),
             createdAt: row.string("created_at"),
             updatedAt: row.string("updated_at"),
@@ -365,9 +393,11 @@ final class Store {
             FROM relations r JOIN tasks b ON b.id = r.blocker_id ORDER BY r.blocker_id, r.blocked_id
             """)
         let comments = try commentsByTask()
+        let hours = try settings().hoursField
         for index in tasks.indices {
             let id = tasks[index].id
             tasks[index].fields = values[id] ?? [:]
+            tasks[index].estimateHours = hours.flatMap { tasks[index].fields[$0] }.flatMap(Double.init)
             tasks[index].comments = comments[id] ?? []
             Self.attachLinks(links, to: &tasks[index])
         }

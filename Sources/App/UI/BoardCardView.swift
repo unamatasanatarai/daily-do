@@ -39,11 +39,11 @@ final class TaskCardView: TaskView {
 
     static func footer(_ task: TaskItem, _ model: AppModel) -> Footer {
         Footer(due: model.shows("due") ? Format.dueText(task, today: model.today) : nil, dueColor: NSColor(dueColor(task, today: model.today)),
-               estimate: model.shows("estimate") ? task.estimateHours.map(Format.hours) : nil)
+               estimate: model.showsHours ? model.hoursText(task) : nil)
     }
 
     static func hasFooter(_ task: TaskItem, _ model: AppModel) -> Bool {
-        CardFooter.shows(task, today: model.today, due: model.shows("due"), estimate: model.shows("estimate"))
+        CardFooter.shows(task, today: model.today, due: model.shows("due"), estimate: model.showsHours)
     }
 
     // MARK: Layout

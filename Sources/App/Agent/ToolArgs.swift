@@ -123,14 +123,6 @@ struct ToolArgs {
         return .some(try read(key))
     }
 
-    func priority(_ key: String) throws -> Priority? {
-        guard let text = try string(key) else { return nil }
-        guard let priority = Priority.parse(text) else {
-            throw AppError("'\(key)' must be one of \(Priority.allCases.map(\.name).joined(separator: ", "))")
-        }
-        return priority
-    }
-
     func sort(_ key: String) throws -> TaskSort {
         guard let text = try string(key) else { return .position }
         guard let sort = TaskSort(rawValue: text.lowercased()) else {
@@ -144,26 +136,34 @@ struct ToolArgs {
         try (object(key) ?? [:]).mapValues { try Self.optionalText($0, key) }
     }
 
+    /// Priority and Estimate were arguments of their own; they are custom fields now. Sending the old names
+    /// fails, rather than being ignored, so an agent that still uses them finds out.
+    static let retired = ["priority": "Priority", "estimate_hours": "Estimate"]
+
+    func refuseRetired() throws {
+        guard let (key, field) = Self.retired.sorted(by: { $0.key < $1.key }).first(where: { has($0.key) }) else { return }
+        throw AppError("'\(key)' is no longer an argument: \(field) is a custom field, set it with fields={\"\(field)\": …}")
+    }
+
     func taskChanges() throws -> TaskChanges {
+        try refuseRetired()
         var changes = TaskChanges()
         changes.title = try string("title")
         changes.description = try string("description")
         changes.completed = try bool("completed")
-        changes.priority = try priority("priority")
         changes.project = try nullable("project", string)
         changes.startDate = try nullable("start_date", string)
         changes.dueDate = try nullable("due_date", string)
-        changes.estimateHours = try nullable("estimate_hours", double)
         changes.fields = try fieldValues("fields")
         return changes
     }
 
     func taskFilter() throws -> TaskFilter {
+        try refuseRetired()
         var filter = TaskFilter()
         filter.query = try string("query")
         filter.project = try string("project")
         filter.completed = try bool("completed")
-        filter.priority = try priority("priority")
         filter.blocked = try bool("blocked")
         filter.fields = try fieldValues("fields").compactMapValues { $0 }
         filter.dueAfter = try string("due_after")

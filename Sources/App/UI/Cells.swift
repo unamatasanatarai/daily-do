@@ -68,46 +68,6 @@ struct SelectFieldPopover: View {
     }
 }
 
-/// The priorities; picking one saves it and closes.
-struct PriorityPopover: View {
-    @EnvironmentObject var model: AppModel
-    let task: TaskItem
-    let close: () -> Void
-
-    var body: some View {
-        SelectPopover(options: PriorityCell.options, selected: task.priority == .none ? nil : task.priority.name.capitalized) { choice in
-            close()
-            model.setPriority(task.id, choice.flatMap(Priority.parse) ?? .none)
-        }
-    }
-}
-
-struct PriorityCell: View {
-    @EnvironmentObject var model: AppModel
-    let task: TaskItem
-    @State private var open = false
-
-    static var options: [(String, Int)] {
-        Priority.allCases.compactMap { priority in Theme.priorityIndex(priority).map { (priority.name.capitalized, $0) } }
-    }
-
-    var body: some View {
-        Button { open = true } label: {
-            HStack {
-                if let color = Theme.priorityIndex(task.priority) {
-                    Chip(text: task.priority.name.capitalized, color: color, faded: task.completed).drawingGroup()
-                }
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, minHeight: 22)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(ClickableButtonStyle())
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            PriorityPopover(task: task) { open = false }
-        }
-    }
-}
 
 /// The task's project as a colour square and name; the menu lists every project and "No project".
 struct ProjectCell: View {

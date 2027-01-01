@@ -116,7 +116,7 @@ enum UITests {
                 // Kinds of cells.
                 try expectEqual(CellKind.of("due", alpha, field: nil), .edit(.due))
                 try expectEqual(CellKind.of("project", alpha, field: nil), .project)
-                try expectEqual(CellKind.of("priority", alpha, field: nil), .edit(.priority))
+                try expectEqual(CellKind.of("priority", alpha, field: nil), .stamp("")) // an unknown column is an empty cell
                 try expectEqual(CellKind.of("blocking", alpha, field: nil), .refs([ids[1]]))
                 try expect(CellKind.of("created", alpha, field: nil) != .stamp(""))
                 try expectEqual(CellKind.of("field:Status", alpha, field: model.field("Status")), .edit(.select("Status")))
@@ -125,11 +125,10 @@ enum UITests {
                 try expect(RowEdit(kind: .title, rect: .zero).typed && RowEdit(kind: .text("Notes"), rect: .zero).typed)
                 try expect(!RowEdit(kind: .due, rect: .zero).typed && !RowEdit(kind: .select("Status"), rect: .zero).typed)
                 try expectEqual(TaskRowView.typedValue(.title, alpha), "Alpha")
-                try expectEqual(TaskRowView.typedValue(.estimate, alpha), "4h")
-                try expectEqual(TaskRowView.typedValue(.estimate, model.task(ids[3])!), "")
+                try expectEqual(TaskRowView.typedValue(.text("Estimate"), alpha), "4") // typed as stored; shown as 4h
+                try expectEqual(TaskRowView.typedValue(.text("Estimate"), model.task(ids[3])!), "")
                 try expectEqual(TaskRowView.typedValue(.text("Notes"), alpha), "Long note")
                 try expectEqual(TaskRowView.typedValue(.due, alpha), "")
-                try expect(TaskRowView.font(.estimate) != TaskRowView.font(.title))
 
                 // The name column: circle, hourglass when blocked, comments before the ›.
                 let layout = TaskRowView.nameLayout(alpha, nameWidth: 340)
@@ -207,7 +206,7 @@ enum UITests {
 
                 // Drawing every kind of row: blocked and overdue, completed, empty; a cell under a text field is left blank.
                 for task in [bravo, charlie, model.task(ids[3])!] {
-                    view.show(task: task, model: model, columns: model.listColumns, nameWidth: 340, editing: cell("estimate"))
+                    view.show(task: task, model: model, columns: model.listColumns, nameWidth: 340, editing: cell("field:Estimate"))
                     view.cacheDisplay(in: view.bounds, to: bitmap)
                 }
                 try expectEqual(view.tooltip(at: centre(blocked.blocked!)), nil)
@@ -223,12 +222,12 @@ enum UITests {
 
                 // Editors: typed cells save, popovers render.
                 ListRow.commit(.title, "Renamed", task: alpha, model: model)
-                ListRow.commit(.estimate, "3", task: alpha, model: model)
+                ListRow.commit(.text("Estimate"), "3h", task: alpha, model: model)
                 ListRow.commit(.text("Notes"), "", task: alpha, model: model)
                 ListRow.commit(.due, "x", task: alpha, model: model)
                 let saved = model.task(ids[0])!
                 try expect(saved.title == "Renamed" && saved.estimateHours == 3 && saved.fields["Notes"] == nil)
-                for kind: RowEdit.Kind in [.title, .estimate, .text("Notes"), .due, .select("Status"), .date("Review"), .priority] {
+                for kind: RowEdit.Kind in [.title, .text("Estimate"), .text("Notes"), .due, .select("Status"), .date("Review")] {
                     try show(ListRow(task: saved, editing: RowEdit(kind: kind, rect: CGRect(x: 400, y: 0, width: 100, height: 36))), model, width: 3000, height: 36)
                     try show(RowPopover(task: saved, kind: kind) {}, model)
                 }
@@ -284,7 +283,7 @@ enum UITests {
                     view.cacheDisplay(in: view.bounds, to: bitmap)
                 }
                 model.toggleColumn("due")
-                model.toggleColumn("estimate")
+                model.toggleColumn("field:Estimate")
                 view.show(task: alpha, model: model, width: 270)
                 try expect(view.footer.due == nil && view.footer.estimate == nil)
                 view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -462,16 +461,14 @@ enum UITests {
     static func withModel(_ body: (AppModel, [Int64]) throws -> Void) throws {
         try withStore { store in
             var changes = TaskChanges()
-            changes.fields = ["Status": "In progress"]
+            changes.fields = ["Status": "In progress", "Estimate": "4", "Priority": "High"]
             changes.startDate = "2027-01-06"
             changes.dueDate = "2027-01-07"
-            changes.estimateHours = 4
-            changes.priority = .high
             changes.project = "Work"
             let a = try store.createTask(title: "Alpha", changes).id
             changes = TaskChanges()
             changes.dueDate = "2027-01-01"
-            changes.estimateHours = 1
+            changes.fields = ["Estimate": "1"]
             let b = try store.createTask(title: "Bravo", changes).id
             changes = TaskChanges()
             changes.completed = true
@@ -549,8 +546,6 @@ enum UITests {
         test("Theme picks pastel slots, chips, load levels and day fills") {
             try expectEqual(Theme.pastel(9), Theme.pastel(2))
             try expectEqual(Theme.pastelInk(-1), Theme.pastelInk(1))
-            try expect(Theme.priorityIndex(.none) == nil)
-            try expectEqual(Theme.priorityIndex(.low), 3)
             try expectEqual(Theme.load(hours: 0, capacity: 8), .free)
             try expectEqual(Theme.load(hours: 6, capacity: 8), .light)
             try expectEqual(Theme.load(hours: 7, capacity: 8), .full)
@@ -625,7 +620,6 @@ enum UITests {
             let options = [FieldSheet.OptionDraft(name: "A", color: 0), FieldSheet.OptionDraft(name: "B", color: 1)]
             try expectEqual(FieldSheet.moved(options, options[1].id, by: -1).map(\.name), ["B", "A"])
             try expectEqual(FieldSheet.moved(options, options[1].id, by: 1).map(\.name), ["A", "B"])
-            try expectEqual(PriorityCell.options.map(\.0), ["Low", "Medium", "High", "Urgent"])
             var bare = TaskItem(id: 1, title: "Bare")
             try expect(!CardFooter.shows(bare, today: today))
             bare.estimateHours = 2

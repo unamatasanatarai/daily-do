@@ -14,8 +14,9 @@ The app has List, Board and Workload views and a task panel, limited to what thi
 - **Offline.** Everything lives in one local SQLite database. Nothing syncs or calls the network.
 - **The AI has the same power as the user.** Every change the window can make is one Store method, and every Store method has an MCP tool. Changes an agent makes show in an open window within about a second.
 - **Complete is separate from Status.** A task is open or complete. Status is an ordinary single-select custom field, seeded with To do, In progress, Waiting and Done.
+- **Only Status, Priority and Estimate come seeded, and all three are ordinary custom fields.** Nothing about a task beyond its title, description, completion, project, dates and dependencies is built in, so a project that needs no priority or estimate leaves those fields out (section 2.2).
 - **No subtasks.** Blocked-by and blocking links do that job.
-- **Estimates in hours.** A task’s size is its estimate, shown as “6h”. There is no Duration column; the date range says when.
+- **Estimates in hours.** A task’s size is a number field, Estimate (shown as “6h”), which the workload adds up; Settings › Capacity can point the workload at another number field or none. There is no Duration column; the date range says when.
 - **One date format on screen: DD.MM.YYYY**, such as 31.01.2027, with no relative words (“Today”, “Saturday”). Storage, MCP and the CLI use YYYY-MM-DD.
 - **Numbers** show at most one decimal (1.5h, 20.8).
 - **Titles** are one line: line breaks become spaces and both ends are trimmed.
@@ -38,7 +39,7 @@ Overview, Timeline, Calendar and Dashboard tabs; assignees and the People field 
 
 ## 2. Data model and storage
 
-All data lives in one SQLite file shared by the app, the CLI and the MCP server: `~/Library/Application Support/DayDo/daydo.sqlite`, or the path in `$DAYDO_DB`. The database runs in WAL mode with foreign keys on. The schema version is `PRAGMA user_version` (currently 3) and older files migrate forward in one transaction.
+All data lives in one SQLite file shared by the app, the CLI and the MCP server: `~/Library/Application Support/DayDo/daydo.sqlite`, or the path in `$DAYDO_DB`. The database runs in WAL mode with foreign keys on. The schema version is `PRAGMA user_version` (currently 4) and older files migrate forward in one transaction.
 
 ### 2.1 Task
 
@@ -48,11 +49,9 @@ All data lives in one SQLite file shared by the app, the CLI and the MCP server:
 | Title | text | Required. One line: line breaks become spaces, ends trimmed. |
 | Description | text | Plain text, may be empty. |
 | Completed | yes/no | Separate from Status. `completed_at` is set when completed. |
-| Priority | none, low, medium, high, urgent | Stored as 0–4; accepts a name or number. |
 | Project | one project or none | Naming a project that does not exist creates it. |
 | Start date | YYYY-MM-DD | Only for a range; needs a due date and may not be after it. |
 | Due date | YYYY-MM-DD | A single date, or the end of a range. |
-| Estimate | hours, 0–10,000 | Optional. |
 | Position | number | Manual order across the whole database. |
 | Created, modified | timestamps | ISO 8601. |
 | Field values | one value per custom field | Checked against the field’s type. |
@@ -72,7 +71,7 @@ A field has a unique name (case-insensitive), a type, an order, an optional defa
 | Text | text | Free text. |
 | Number | text holding a number | Must parse as a number. An optional prefix and suffix (`fields.prefix`, `fields.suffix`; spaces kept, line breaks become spaces) are shown around the value everywhere it appears (“£12”, “12 zł”) but never stored in it. Other types have none. |
 
-**Status** is seeded as a select field with To do, In progress, Waiting and Done (default To do). A new option gets the next of the 7 option colours. Renaming an option moves every task that had it. Deleting an option clears it from its tasks; deleting a field removes its values.
+**Status** is seeded as a select field with To do, In progress, Waiting and Done (default To do). **Priority** is seeded as a select field with Urgent, High, Medium and Low (no default) and **Estimate** as a number field with the suffix “h”, which is the workload’s hours field. Schema 4 created both from the built-in priority and estimate every task had before, kept every value (priority 4–1 → Urgent–Low, 0 → none; hours as plain numbers) and dropped the old columns; a field already using either name keeps it and the new one is called “‹name› (built-in)”. Saved views that grouped, sorted, coloured, hid, ordered or sized “priority” or “estimate” now do so with these fields. A new option gets the next of the 7 option colours. Renaming an option moves every task that had it. Deleting an option clears it from its tasks; deleting a field removes its values.
 
 ### 2.3 Projects
 
@@ -85,7 +84,7 @@ One table of links (blocker, blocked). Linking a task to itself, or adding a lin
 ### 2.5 Comments and activity
 
 - **Comment:** author, body, created time and, once edited, an edited time.
-- **Activity:** one line per change, such as “changed Status to Done”, with author and time. It is recorded for creation, completing and reopening, title, description, dates, estimate, priority, project and field changes, dependencies added or removed.
+- **Activity:** one line per change, such as “changed Status to Done”, with author and time. It is recorded for creation, completing and reopening, title, description, dates, project and field changes (“changed Priority to High”, “changed Estimate to 2.5”), dependencies added or removed.
 - **Authors:** `me` in the app (shown as “You”), `ai` over MCP (“AI”), `cli` from the shell (“CLI”).
 
 ### 2.6 Settings
@@ -109,7 +108,7 @@ The app checks SQLite’s `data_version` once a second (also while a menu is ope
 
 | Table | Columns |
 | --- | --- |
-| `tasks` | id, title, description, completed, priority, project\_id, start\_date, due\_date, estimate\_hours, position, created\_at, updated\_at, completed\_at |
+| `tasks` | id, title, description, completed, project\_id, start\_date, due\_date, position, created\_at, updated\_at, completed\_at (schema 4 dropped priority and estimate\_hours) |
 | `projects` | id, name (unique, no case), color |
 | `fields` | id, name (unique, no case), type, options (JSON), default\_value, position |
 | `field_values` | task\_id, field\_id, value (one per pair) |
@@ -167,8 +166,8 @@ While a filter, sort or grouping is in effect its button becomes a tinted pill w
 | Button | Idle | Active | Menu |
 | --- | --- | --- | --- |
 | Filter | Filter | Filter: 2 × | Popover (below) |
-| Sort | Sort | Sort: Due date ↑ × | Manual; Start date, Due date, Created on, Last modified on, Completed on, Name, Estimate, Priority, Project; every custom field |
-| Group | Group | Groups: Status × | None, Project, Priority, every custom field (✓ on the current) |
+| Sort | Sort | Sort: Due date ↑ × | Manual; Start date, Due date, Created on, Last modified on, Completed on, Name, Project; every custom field |
+| Group | Group | Groups: Status × | None, Project, every custom field (✓ on the current) |
 | Options | Options | – | Board: “Show on cards” field toggles. Workload: colour-by and completed tasks |
 
 The board always groups, so its Group pill has no ×. Choosing the same sort again reverses its direction.
@@ -189,7 +188,7 @@ Opened by the cog or ⌘,. Drawn inside the window (520 × 520 pt) over a dimmed
 
 - **Projects:** per project a colour square (menu of the 15 project colours), the name (click to rename), “N open”, and delete (asks first: “Its tasks stay, without a project.”). Then a “New project” field with Add project; Return adds and keeps the cursor there.
 - **Fields:** each field with its type icon, name and Edit…, then Add field. The field editor (400 pt wide) replaces the tabs: name, type (Single-select, Date, Text, Number) and, for single-select, the options, each with a colour dot menu and a name, reorderable, plus Add option. For a number field, a Prefix and a Suffix box (such as “£”, “$”, “ zł” or “h”) with a preview line (“Shown as £12”); they are only shown, the stored value stays a plain number, and spaces in them are kept so “ zł” shows “12 zł”. Then **Use in**: “Every project” (ticked by default) or, unticked, a scrolling list of projects to tick (140 pt high). In a project that does not use a field, the field is left out of the task panel and the list’s columns (when that project is shown), its cells are empty and do nothing, cards show no chip for it, new tasks get no default for it, and setting it is refused (“‘Price’ is not used in project ‘Home’”); clearing is always allowed, and values a task already has are kept (shown again if the project uses the field later). Renaming a project keeps it chosen; deleting one drops it. Delete field… asks first: “Every task loses its ‹field› value.”
-- **Capacity:** hours per working day (number field), working days (Mon–Sun toggles), days off (DD.MM.YYYY field, Add day off, a list with × each).
+- **Capacity:** hours per working day (number field), “Hours come from” (a menu: None, then every number field; Estimate at first; stored by field id in the `hours_field` setting, so renaming the field keeps it, deleting it leaves None), working days (Mon–Sun toggles), days off (DD.MM.YYYY field, Add day off, a list with × each).
 - **Shortcuts:** every single-key shortcut (section 10.2), one row each: its name, its key as a key cap (click to record a new one) and × to remove it; Reset to defaults; then the fixed keys in small grey text. ? opens Settings on this tab.
 
 **Name prompt** (320 pt): one field and Cancel / Save, used for New project, Rename project, New section and Rename section.
@@ -225,8 +224,6 @@ The list is a table of tasks in collapsible sections, with every cell edited in 
 | --- | --- | --- | --- |
 | Name | 340 | always, fixed first | yes |
 | Due date | 130 | yes | yes |
-| Estimate | 100 | yes | yes |
-| Priority | 110 | yes | yes |
 | Project | 140 | yes | yes |
 | Each custom field | 140 | yes | yes |
 | Blocked by | 130 | no | read-only |
@@ -266,8 +263,6 @@ Each row is 36 pt high and drawn by one AppKit view. Left to right in the Name c
 | Column | Shows | Editing |
 | --- | --- | --- |
 | Due date | “31.01.2027” or “31.01.2027 – 04.02.2027”. Due today or overdue on an open task: rose. Empty: a dashed circle with a calendar | Due date picker (popover) |
-| Estimate | “2h”, “1.5h” | Text field over the cell; “h” optional, comma accepted as decimal point |
-| Priority | Chip: Urgent, High, Medium, Low; empty when none | Popover: “—” to clear, then the four priorities, ✓ on the current |
 | Project | Colour square and name | Projects menu at the cell |
 | Single-select field | Coloured chip, cut with … | Popover: “—” to clear, options as chips with ✓; typing filters |
 | Text field | Text | Text field over the cell |
@@ -291,8 +286,8 @@ Text fields over a cell save on Return or when focus leaves, and cancel on Esc.
 
 These rules are shared by all three views.
 
-- **Grouping:** None, Project, Priority or any custom field. A select field’s sections are its options in order, even when empty; Priority’s are Urgent, High, Medium, Low; Project’s are the projects; any other field’s are the values its tasks have, sorted (numbers by size, dates in order, text alphabetically). Each has a “No ‹field›” section.
-- **Sorting:** Manual (default), Start date, Due date, Created on, Last modified on, Completed on, Name, Estimate, Priority, Project or any custom field, ascending or descending. Empty values always sort last.
+- **Grouping:** None, Project or any custom field. A select field’s sections are its options in order, even when empty (Priority’s: Urgent, High, Medium, Low); Project’s are the projects; any other field’s are the values its tasks have, sorted (numbers by size, dates in order, text alphabetically). Each has a “No ‹field›” section.
+- **Sorting:** Manual (default), Start date, Due date, Created on, Last modified on, Completed on, Name, Project or any custom field, ascending or descending. Empty values always sort last.
 - **Filtering:** see the Filter popover (section 3.3). Completed tasks are hidden by default.
 
 ### 4.6 Sections are options
@@ -331,7 +326,7 @@ The board shows one column per section of the grouping, with tasks as cards. It 
 
 - One column per section (section 4.5), plus “No ‹field›” when some tasks lack a value. Columns and their cards are built lazily as they scroll into view.
 - **Size:** 290 pt wide with 10 pt padding, 16 pt between columns, 16 pt around the board. The column panel uses the column colour; while a card is dragged over it, a light accent tint.
-- **Header (28 pt):** the title (14 pt semibold, one line), the count and summed estimate (“To do 2 · 6h”, 12.5 pt grey), then the section menu ⋯. Double-click renames (when sections are editable); dragging the header reorders columns.
+- **Header (28 pt):** the title (14 pt semibold, one line), the count and summed hours (“To do 2 · 6h”, 12.5 pt grey), then the section menu ⋯. Double-click renames (when sections are editable); dragging the header reorders columns.
 - **Body:** the cards 8 pt apart, then “+ Add task” (12.5 pt grey), which opens a new card at the bottom with its title focused. The toolbar’s Add task opens it at the top of the first column and scrolls to it.
 - **+ Add section** follows the last column when sections are editable.
 
@@ -344,14 +339,14 @@ Each card is one AppKit view, 270 pt wide, as tall as its content:
 | Card | 12 pt padding, 8 pt corners, 1 pt hairline border, white, no shadow |
 | Top line | Completion circle (16 pt) at 12,12; title 24 pt to its right, 13 pt, wraps to at most 3 lines |
 | Chips | 9 pt below the title, indented with the title, three to a row, rows 5 pt apart; each chip at most a third of the row |
-| Footer | 9 pt below the chips, 18 pt high: due date or range (12 pt) on the left; on the right the estimate badge, an amber hourglass if blocked, and the comment count with a speech bubble |
-| Estimate badge | Grey capsule, 11 pt medium dark text, 6 pt side padding |
+| Footer | 9 pt below the chips, 18 pt high: due date or range (12 pt) on the left; on the right the hours badge (the hours field’s value as it shows, “6h”, while its column is shown), an amber hourglass if blocked, and the comment count with a speech bubble |
+| Hours badge | Grey capsule, 11 pt medium dark text, 6 pt side padding |
 | Selected | Light accent fill and a 1.5 pt accent outline |
 | Completed | Whole card at 75 %; green circle; greyed title; faded chips |
 
-- A card with no date, estimate, blocker or comment has no footer.
+- A card with no date, hours, blocker or comment has no footer.
 - **Due colour:** rose when due today or overdue on an open task; grey on a completed task; dark otherwise.
-- **Which chips:** Options → “Show on cards” picks from the list’s columns: priority, project, each custom field, Blocked by, Blocking and the three stamps. Select values use their option colour; priority and project their own; everything else is a grey chip. The value the board is grouped by is not repeated. Due date and estimate go in the footer.
+- **Which chips:** Options → “Show on cards” picks from the list’s columns: project, each custom field, Blocked by, Blocking and the three stamps. Select values use their option colour; the project its own; everything else is a grey chip (numbers with their prefix and suffix). The value the board is grouped by is not repeated, and a field the card’s project does not use has no chip. Due date and the hours field go in the footer.
 - **Mouse:** the circle completes or reopens (turns green under the pointer); anything else opens the task. Pointing-hand cursor. Tooltips: the circle’s action, “Blocked” on the hourglass.
 
 ### 5.3 Dragging
@@ -369,7 +364,7 @@ The workload shows planned hours per day against daily capacity on an endless ti
 
 | Area | Size | Content |
 | --- | --- | --- |
-| Left label column | 210 pt | “Total Estimate” (13 pt semibold) over “8 h capacity” (11 pt grey); then each group’s title (13 pt semibold) with a collapse triangle |
+| Left label column | 210 pt | “Total ‹hours field›”, such as “Total Estimate” (“Total Hours” with none; 13 pt semibold) over “8 h capacity” (11 pt grey); then each group’s title (13 pt semibold) with a collapse triangle |
 | Timeline header | 58 pt | Month row (24 pt, 12 pt medium) over the day numbers (34 pt) |
 | Total row | 130 pt | Daily totals and the load chart |
 | Group row | 52 pt | The group’s own load strip (only when grouped) |
@@ -409,14 +404,14 @@ The timeline starts on the Monday before this week, so the recent past stays in 
 | Full | 80–100 % | butter ink | butter |
 | Over | above capacity | danger rose | rose |
 
-- **Hover card** on a day of the total row: the date (13 pt semibold); Estimate broken down by project, each with a 9 pt project-colour square; Capacity; Available capacity (red when negative).
+- **Hover card** on a day of the total row: the date (13 pt semibold); the hours (labelled with the hours field’s name) broken down by project, each with a 9 pt project-colour square; Capacity; Available capacity (red when negative).
 - With grouping on, each group row draws the same stepped area for its own tasks, without numbers or hover.
 
 ### 6.5 Hours per day
 
-- A range’s estimate is spread evenly over its working days. A range with no working day at all (a weekend job) spreads over all its days.
+- A task’s hours are the value of the hours field (Settings › Capacity › “Hours come from”, Estimate at first). A range’s hours are spread evenly over its working days. A range with no working day at all (a weekend job) spreads over all its days.
 - A single due date puts all its hours on that day.
-- A task with no estimate counts 0 h but is still drawn.
+- A task with no hours counts 0 h but is still drawn.
 - Capacity is the hours per working day; non-working days and days off have 0.
 - Filters apply. Completed tasks follow Options → “Show completed tasks” (on by default).
 
@@ -426,7 +421,7 @@ All of a group’s bars are drawn and handled by one AppKit view.
 
 - **Geometry:** a bar covers its days exactly (day width × days − 4 pt, at least 8 pt), 28 pt high, centred in a 36 pt lane. Bars are packed into the fewest lanes with no overlap. A single-date pill reserves at least 154 pt in its lane so its label fits.
 - **Look:** pastel fill in the bar’s colour with a 1 pt border of its ink at 35 %; 6 pt corners. Open: 1.5 pt accent outline. Completed: the whole bar at 45 %, with a ✓ and struck-through title.
-- **Label:** an estimate badge (11 pt semibold in a white 70 % box, “–” when none), a tick when done, the title (12 pt medium) and, under a single date, “Due 06.01.2027” (10 pt grey). Inside the bar when it is at least 120 pt wide, otherwise just right of it.
+- **Label:** an hours badge (11 pt semibold in a white 70 % box, “–” when none), a tick when done, the title (12 pt medium) and, under a single date, “Due 06.01.2027” (10 pt grey). Inside the bar when it is at least 120 pt wide, otherwise just right of it.
 - **Colour by** (Options): Project (default), any single-select field, or none (neutral grey).
 - **Hover:** the bar under the pointer shows grips at both ends: 8 pt strips in the bar’s border colour with two short lines. Over a grip the cursor is the left-right resize arrows.
 - **Click** opens the task. **Right-click:** Open details, Clear dates.
@@ -437,7 +432,7 @@ All of a group’s bars are drawn and handled by one AppKit view.
 ### 6.7 Unscheduled tray
 
 - A collapsible bar at the bottom: ▾/▸, “Unscheduled (N)” (13 pt semibold) and “Drag a task onto a day to schedule it” (11 pt grey).
-- Open, it lists the open tasks with no dates as chips (estimate 11 pt semibold, title 12 pt).
+- Open, it lists the open tasks with no dates as chips (hours 11 pt semibold, title 12 pt).
 - Dragging a chip onto a day gives the task that due date.
 
 ## 7. Task detail panel
@@ -465,7 +460,7 @@ In order, 20 pt side padding:
    - **Due date:** a dashed calendar with “No due date”, or the date or range, followed by × (Clear dates). Click opens the date picker.
    - **Dependencies:** see 7.3.
    - **Projects:** a colour square and the project name with a menu (No project, then every project with ✓); “+ Add to projects” when none.
-   - **Fields:** a bordered two-column table: Estimate, Priority, then every custom field, each with its type icon and name, and its value edited as in the list (section 4.3). Empty values show “–”.
+   - **Fields:** a bordered two-column table: every custom field the task’s project uses, each with its type icon and name, and its value edited as in the list (section 4.3). Empty values show “–”.
 3. **Description:** a “Description” heading (13 pt semibold), then a text area (90 pt) with the placeholder “What is this task about?”. It shows a border while focused and saves when it loses focus or another task is picked. Plain text; URLs are clickable.
 4. **Activity feed:** see 7.4.
 5. **Comment composer:** pinned to the panel’s bottom, see 7.4.
@@ -515,7 +510,7 @@ Every control in the app comes from one shared set of components (`Inputs.swift`
 | Text area | Same frame, multi-line, grey placeholder, always light text colours | Description, comments |
 | Wrapping input | A one-line value that wraps and grows as typed | Task title in the panel |
 | Inline text | Text that becomes an input when clicked | Panel fields |
-| Chip | 12 pt medium; 7 × 2 pt padding; 5 pt continuous corners; pastel fill with dark ink; 55 % when faded | Select values, priorities |
+| Chip | 12 pt medium; 7 × 2 pt padding; 5 pt continuous corners; pastel fill with dark ink; 55 % when faded | Select values |
 | Dashed icon | 24 pt circle, 1 pt dashed stroke (2.5 on, 2 off) in grey at 70 %, with a calendar | Empty dates |
 | Hairline | 1 pt border-grey line | Separators |
 | Panel | 10 pt continuous corners, filled | Board columns, trays |
@@ -556,7 +551,7 @@ The app is light-only, with warm off-white surfaces, near-black text, a greyed l
 | sunken | #F3F0E9 | Weekend shading, neutral chips, uncoloured bars |
 | column | #F9F6F1 | Board columns |
 | muted | #F9F8F5 | Workload group rows, Unscheduled tray |
-| badge | #EBE9F2 | Estimate badges, task ID chip |
+| badge | #EBE9F2 | Hours badges, task ID chip |
 | badgeInk | #30303D | Text on badges |
 | tableHead | #F9F9FA | List header band |
 | grid | #EBEAEC | Day lines on the timeline |
@@ -567,7 +562,7 @@ Derived uses: today’s timeline column is accentSoft at 45 %; working days are 
 
 ### 9.2 Option palette (7 colours)
 
-Single-select options and priorities use these seven, in order. A new option takes the next one.
+Single-select options use these seven, in order. A new option takes the next one.
 
 | Slot | Name | Fill (pastel) | Mid tone (ink: lines, bar edges) | Chip text |
 | --- | --- | --- | --- | --- |
@@ -580,7 +575,7 @@ Single-select options and priorities use these seven, in order. A new option tak
 | 6 | Sage | #E5EDD6 | #7A9160 | #3E4A2A |
 | 7+ | Neutral | sunken #F3F0E9 | – | inkSoft #6C6B73 |
 
-- **Priorities:** Urgent = Rose (5), High = Peach (2), Medium = Butter (4), Low = Sky (3). No priority has no chip.
+- **Priority options** (as seeded): Urgent = Rose (5), High = Peach (2), Medium = Butter (4), Low = Sky (3).
 - **Bars:** fill = the pastel; border = its mid tone at 35 %.
 - **Load chart:** light = Mint line and fill; full = Butter; over = danger line on Rose fill; free = border line, no fill.
 
@@ -739,9 +734,9 @@ The same executable is the app, an MCP server and a command-line tool, and all t
 
 | Tool | Arguments (\* = required) | Does |
 | --- | --- | --- |
-| list\_tasks | query, project, completed, priority, blocked, fields, due\_after, due\_before, sort, limit (default 50) | Lists or searches tasks; every filter must match. Search covers ID, title, description, project, field values and comments, ignoring case and accents |
+| list\_tasks | query, project, completed, blocked, fields, due\_after, due\_before, sort, limit (default 50) | Lists or searches tasks; every filter must match. Search covers ID, title, description, project, field values and comments, ignoring case and accents |
 | get\_task | id\* | One task with comments, relations and the latest 20 activity entries |
-| create\_task | title\*, description, completed, priority, project, start\_date, due\_date, estimate\_hours, fields, after | Creates a task; fields with a default get it |
+| create\_task | title\*, description, completed, project, start\_date, due\_date, fields, after | Creates a task; fields its project uses and that have a default get it. The retired arguments `priority` and `estimate_hours` are refused with a message pointing to fields={"Priority": …} / {"Estimate": …} |
 | update\_task | id\*, and any of the create properties | Changes only what is given; null clears |
 | create\_tasks | titles\* (a list, or one text with a title per line; blanks skipped), plus shared properties | Several tasks in order, like pasting lines |
 | duplicate\_task | id\* | Copy titled “Copy of …” right after it |
@@ -754,8 +749,8 @@ The same executable is the app, an MCP server and a command-line tool, and all t
 | link\_tasks | blocker\*, blocked\* | blocker blocks blocked (no self-links, no loops) |
 | unlink\_tasks | blocker\*, blocked\* | Removes the link |
 | workload | from, to, include\_completed | Planned hours per day (default today + 13 days) with capacity, available and a per-project breakdown |
-| get\_settings | – | Capacity hours, working weekdays, days off |
-| set\_settings | capacity\_hours (0–24), working\_days (\[“mon”,…\]), days\_off | Changes only what is given |
+| get\_settings | – | Capacity hours, working weekdays, days off, hours\_field (the number field the workload adds up, or null) |
+| set\_settings | capacity\_hours (0–24), working\_days (\[“mon”,…\]), days\_off, hours\_field (a number field’s name; null for none) | Changes only what is given |
 | list\_projects | – | Projects with colour and open and total counts |
 | create\_project | name\*, color (0–14) | Creates a project |
 | update\_project | name\*, new\_name, color | Renames or recolours |
@@ -767,12 +762,12 @@ The same executable is the app, an MCP server and a command-line tool, and all t
 | delete\_option | name\*, option\* | Removes an option; tasks lose that value |
 | delete\_field | name\* | Deletes a field and its values |
 
-**Sort values** for list\_tasks: position (default, the manual order), due, priority, updated, created, start, completed, name, estimate, project.
+**Sort values** for list\_tasks: position (default, the manual order), due, updated, created, start, completed, name, project.
 
 ### 11.3 Examples
 
 ```
-DayDo add "Write report" priority=high due_date=2027-01-15 estimate_hours=3
+DayDo add "Write report" due_date=2027-01-15 'fields={"Priority":"High","Estimate":"3"}'
 DayDo update DD-4 'fields={"Status":"In progress"}'
 DayDo search invoice
 DayDo link blocker=DD-2 blocked=DD-4
@@ -806,7 +801,7 @@ Measured off-screen on 86 real tasks, 1440 × 900, debug build:
 | Switch to List | ≤ 110 ms |
 | Switch to Board | ≤ 135 ms |
 | Switch to Workload | ≤ 130 ms |
-| Editing an estimate with the list shown | ≤ 60 ms |
+| Editing a number field with the list shown | ≤ 60 ms |
 | Workload drop-column change while dragging | ≤ 40 ms |
 
 The first SwiftUI window in a process has a one-time warm-up of about 1.2 s.

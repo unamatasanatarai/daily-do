@@ -342,17 +342,13 @@ struct ProjectPicker: View {
     }
 }
 
-/// A bordered two-column table: Estimate, Priority, then every custom field.
+/// A bordered two-column table: every custom field the task's project uses.
 struct FieldsTable: View {
     @EnvironmentObject var model: AppModel
     let task: TaskItem
 
     var body: some View {
         VStack(spacing: 0) {
-            FieldsTableRow(icon: "clock", name: "Estimate") {
-                InlineText(value: task.estimateHours.map(Format.hours) ?? "", placeholder: "–") { model.setEstimate(task.id, $0) }
-            }
-            FieldsTableRow(icon: "flag", name: "Priority") { PriorityCell(task: task) }
             ForEach(model.fields.filter { $0.applies(to: task.project) }, id: \.name) { field in
                 FieldsTableRow(icon: FieldSheet.typeIcons[field.type] ?? "circle", name: field.name) {
                     FieldCell(task: task, field: field)

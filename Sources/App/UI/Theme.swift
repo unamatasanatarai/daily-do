@@ -95,10 +95,6 @@ enum Theme {
         index >= projectBase ? projectInks[(index - projectBase) % projectInks.count] : inks[abs(index) % inks.count]
     }
 
-    /// Palette slot for a priority chip, or nil for no chip.
-    static func priorityIndex(_ priority: Priority) -> Int? {
-        [Priority.urgent: 5, .high: 2, .medium: 4, .low: 3][priority]
-    }
 
     enum Load: Equatable {
         case free, light, full, over

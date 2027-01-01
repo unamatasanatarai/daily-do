@@ -113,7 +113,7 @@ enum CLI {
 
     Shortcuts: list, search, add, show, update, delete, comment, link, unlink, projects, fields.
     One bare word fills the main argument:
-      DayDo add "Write report" priority=high due_date=2027-01-15 estimate_hours=3
+      DayDo add "Write report" due_date=2027-01-15 'fields={"Priority":"High","Estimate":"3"}'
       DayDo update DD-4 'fields={"Status":"In progress"}'
       DayDo search invoice
       DayDo link blocker=DD-2 blocked=DD-4

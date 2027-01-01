@@ -221,15 +221,22 @@ extension Store {
     static func normalize(_ value: String, for field: CustomField) throws -> String {
         switch field.type {
         case .text: return value
-        case .number: return try normalizeNumber(value, field.name)
+        case .number: return try normalizeNumber(value, field)
         case .date: return try normalizeDate(value, field.name)
         case .select: return try normalizeOption(value, field)
         }
     }
 
-    private static func normalizeNumber(_ value: String, _ name: String) throws -> String {
-        guard Double(value.trimmingCharacters(in: .whitespaces)) != nil else { throw AppError("'\(name)' needs a number, got '\(value)'") }
-        return value.trimmingCharacters(in: .whitespaces)
+    /// A number, typed with or without the field's own prefix or suffix ("£12", "6h", "12 zł") and with a point
+    /// or a comma ("1,5"); stored as the plain number ("12", "6", "1.5").
+    static func normalizeNumber(_ value: String, _ field: CustomField) throws -> String {
+        var text = value.trimmingCharacters(in: .whitespaces)
+        for affix in [field.prefix, field.suffix].map({ $0.trimmingCharacters(in: .whitespaces) }) where !affix.isEmpty {
+            text = text.replacingOccurrences(of: affix, with: "", options: .caseInsensitive).trimmingCharacters(in: .whitespaces)
+        }
+        text = text.replacingOccurrences(of: ",", with: ".")
+        guard Double(text) != nil else { throw AppError("'\(field.name)' needs a number, got '\(value)'") }
+        return text
     }
 
     private static func normalizeDate(_ value: String, _ name: String) throws -> String {

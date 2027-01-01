@@ -18,20 +18,6 @@ enum TaskID {
     }
 }
 
-enum Priority: Int, CaseIterable {
-    case none, low, medium, high, urgent
-
-    var name: String {
-        String(describing: self)
-    }
-
-    /// Accepts a name (`high`) or a number (`3`).
-    static func parse(_ text: String) -> Priority? {
-        let lower = text.trimmingCharacters(in: .whitespaces).lowercased()
-        return allCases.first { $0.name == lower || String($0.rawValue) == lower }
-    }
-}
-
 enum FieldType: String, CaseIterable {
     case text, number, select, date
 }
@@ -93,6 +79,8 @@ struct WorkSettings: Equatable {
     var workingDays: Set<Int> = [2, 3, 4, 5, 6]
     /// Days with no capacity, such as holidays.
     var daysOff: Set<String> = []
+    /// The number field whose value is a task's hours in the workload (Estimate at first); nil plans no hours.
+    var hoursField: String?
 
     func isWorking(_ day: String) -> Bool {
         workingDays.contains(Day.weekday(day) ?? 0) && !daysOff.contains(day)
@@ -121,6 +109,12 @@ struct WorkSettings: Equatable {
         return copy
     }
 
+    func with(hoursField name: String?) -> WorkSettings {
+        var copy = self
+        copy.hoursField = name
+        return copy
+    }
+
     func removing(dayOff day: String) -> WorkSettings {
         var copy = self
         copy.daysOff.remove(day)
@@ -141,11 +135,12 @@ struct TaskItem: Equatable, Identifiable {
     var title: String
     var description = ""
     var completed = false
-    var priority = Priority.none
     var project: String?
     /// Set only for a date range; a single due date has no start date.
     var startDate: String?
     var dueDate: String?
+    /// The hours the workload plans: the value of its hours field (Settings › Capacity), read when the task is
+    /// loaded. Set it through that field.
     var estimateHours: Double?
     var position = 0.0
     var createdAt = ""
@@ -164,11 +159,9 @@ struct TaskChanges {
     var title: String?
     var description: String?
     var completed: Bool?
-    var priority: Priority?
     var project: String??
     var startDate: String??
     var dueDate: String??
-    var estimateHours: Double??
     /// Field name to new value; a nil value clears the field.
     var fields: [String: String?] = [:]
 }

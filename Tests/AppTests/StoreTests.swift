@@ -93,13 +93,6 @@ enum StoreTests {
             try expect(TaskID.parse("XX-1") == nil)
         }
 
-        test("Priorities parse by name or number") {
-            try expectEqual(Priority.parse("High"), .high)
-            try expectEqual(Priority.parse("4"), .urgent)
-            try expect(Priority.parse("massive") == nil)
-            try expectEqual(Priority.urgent.name, "urgent")
-        }
-
         test("Days are strict yyyy-MM-dd and ranges include both ends") {
             try expect(Day.isValid("2027-02-28"))
             try expect(!Day.isValid("2027-02-30"))
@@ -131,14 +124,48 @@ enum StoreTests {
             try expectEqual(path, "/Users/me/Library/Application Support/DayDo/daydo.sqlite")
         }
 
-        test("Opening a store twice keeps its data and seeds Status once") {
+        test("Priority and Estimate are fields; a task's hours are the hours field's value") {
+            try withStore { store in
+                let priority = try store.requireField("Priority")
+                try expectEqual(priority.options, ["Urgent", "High", "Medium", "Low"])
+                try expectEqual(priority.colors, [5, 2, 4, 3])
+                let estimate = try store.requireField("Estimate")
+                try expectEqual(estimate.type, .number)
+                try expectEqual(estimate.shown("6"), "6h")
+                try expectEqual(try store.settings().hoursField, "Estimate")
+                var changes = TaskChanges()
+                changes.fields = ["Estimate": "6h", "Priority": "urgent"]
+                let task = try store.createTask(title: "Sized", changes)
+                try expectEqual(task.fields, ["Status": "To do", "Priority": "Urgent", "Estimate": "6"])
+                try expectEqual(task.estimateHours, 6)
+                _ = try store.updateField("Estimate", newName: "Effort")
+                try expectEqual(try store.settings().hoursField, "Effort") // a renamed field stays the hours field
+                try expectEqual(try store.requireTask(task.id).estimateHours, 6)
+                var settings = try store.settings()
+                settings.hoursField = nil
+                try store.saveSettings(settings)
+                try expect(try store.settings().hoursField == nil && store.requireTask(task.id).estimateHours == nil)
+                settings.hoursField = "Status"
+                try expectError("hours_field must be a number field; 'Status' is select") { try store.saveSettings(settings) }
+                settings.hoursField = "Nope"
+                try expectError("No custom field named 'Nope'") { try store.saveSettings(settings) }
+                settings.hoursField = "Effort"
+                try store.saveSettings(settings)
+                try store.deleteField("Effort")
+                try expect(try store.settings().hoursField == nil, "a deleted hours field plans no hours")
+                try expectEqual(Store.freeName("Priority", ["priority"]), "Priority (built-in)")
+                try expectEqual(Store.freeName("Estimate", ["Status"]), "Estimate")
+            }
+        }
+
+        test("Opening a store twice keeps its data and seeds the fields once") {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-tests-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
             let path = folder.appendingPathComponent("db.sqlite").path
             _ = try Store.open(path: path).createTask(title: "Keep me")
             let reopened = try Store.open(path: path)
             try expectEqual(try reopened.allTasks().map(\.title), ["Keep me"])
-            try expectEqual(try reopened.fields().map(\.name), ["Status"])
+            try expectEqual(try reopened.fields().map(\.name), ["Status", "Priority", "Estimate"])
         }
 
         test("New tasks get defaults, trimmed titles and growing positions") {
@@ -147,7 +174,6 @@ enum StoreTests {
                 let second = try store.createTask(title: "Second")
                 try expectEqual(first.title, "First")
                 try expectEqual(first.fields, ["Status": "To do"])
-                try expectEqual(first.priority, .none)
                 try expect(second.position > first.position)
                 try expect(!first.createdAt.isEmpty)
                 try expectError("Title cannot be empty") { _ = try store.createTask(title: " ") }
@@ -158,20 +184,17 @@ enum StoreTests {
             try withStore { store in
                 var changes = TaskChanges()
                 changes.description = "Notes"
-                changes.priority = .high
                 changes.project = "Work"
                 changes.startDate = "2027-01-10"
                 changes.dueDate = "2027-01-12"
-                changes.estimateHours = 4
-                changes.fields = ["status": "In progress"]
+                changes.fields = ["status": "In progress", "Priority": "High", "Estimate": "4"]
                 let task = try store.createTask(title: "Plan", changes)
                 try expectEqual(task.project, "Work")
                 try expectEqual(task.fields["Status"], "In progress")
                 var clear = TaskChanges()
                 clear.startDate = .some(nil)
                 clear.project = .some("")
-                clear.estimateHours = .some(nil)
-                clear.fields = ["Status": nil]
+                clear.fields = ["Status": nil, "Priority": nil, "Estimate": nil]
                 let cleared = try store.updateTask(task.id, clear)
                 try expect(cleared.startDate == nil && cleared.project == nil && cleared.estimateHours == nil)
                 try expectEqual(cleared.dueDate, "2027-01-12")
@@ -194,7 +217,7 @@ enum StoreTests {
             }
         }
 
-        test("Task dates and estimates are validated") {
+        test("Task dates and numbers are validated") {
             try withStore { store in
                 let id = try store.createTask(title: "Dates").id
                 var changes = TaskChanges()
@@ -206,8 +229,8 @@ enum StoreTests {
                 changes.dueDate = "2026-12-01"
                 try expectError("is after due_date") { _ = try store.updateTask(id, changes) }
                 changes = TaskChanges()
-                changes.estimateHours = -1
-                try expectError("estimate_hours must be between") { _ = try store.updateTask(id, changes) }
+                changes.fields = ["Estimate": "lots"]
+                try expectError("'Estimate' needs a number, got 'lots'") { _ = try store.updateTask(id, changes) }
                 try expectError("not found") { _ = try store.updateTask(999, TaskChanges()) }
             }
         }
@@ -476,7 +499,7 @@ enum StoreTests {
 
     static func sampleTasks(_ store: Store) throws -> [Int64] {
         var changes = TaskChanges()
-        changes.priority = .high
+        changes.fields = ["Priority": "High"]
         changes.project = "Work"
         changes.dueDate = "2027-01-10"
         changes.description = "Quarterly numbers"
@@ -505,7 +528,7 @@ enum StoreTests {
                 let ids = try sampleTasks(store)
                 try expectEqual(try titles(store) { _ in }, ["Napisać raport", "Send invoice", "Old thing"])
                 try expectEqual(try titles(store) { $0.completed = false }, ["Napisać raport", "Send invoice"])
-                try expectEqual(try titles(store) { $0.priority = .high }, ["Napisać raport"])
+                try expectEqual(try titles(store) { $0.fields = ["priority": "high"] }, ["Napisać raport"])
                 try expectEqual(try titles(store) { $0.blocked = true }, ["Send invoice"])
                 try expectEqual(try titles(store) { $0.project = "work" }, ["Napisać raport"])
                 try expectEqual(try titles(store) { $0.fields = ["status": "waiting"] }, ["Send invoice"])
@@ -530,11 +553,10 @@ enum StoreTests {
             }
         }
 
-        test("Tasks sort by due date, priority, update and creation") {
+        test("Tasks sort by due date, update and creation") {
             try withStore { store in
                 let ids = try sampleTasks(store)
                 try expectEqual(try titles(store) { $0.sort = .due }, ["Send invoice", "Napisać raport", "Old thing"])
-                try expectEqual(try titles(store) { $0.sort = .priority }, ["Napisać raport", "Send invoice", "Old thing"])
                 try expectEqual(try titles(store) { $0.sort = .created }, ["Napisać raport", "Send invoice", "Old thing"])
                 try store.db.run("UPDATE tasks SET updated_at = '2999-01-01' WHERE id = ?", [ids[1]])
                 try expectEqual(try titles(store) { $0.sort = .updated }.first, "Send invoice")
@@ -550,16 +572,16 @@ enum StoreTests {
                 var changes = TaskChanges()
                 changes.startDate = "2027-01-04"
                 changes.dueDate = "2027-01-07"
-                changes.estimateHours = 8
+                changes.fields = ["Estimate": "8"]
                 _ = try store.createTask(title: "Range", changes)
                 changes = TaskChanges()
                 changes.dueDate = "2027-01-05"
-                changes.estimateHours = 3
+                changes.fields = ["Estimate": "3"]
                 _ = try store.createTask(title: "Single", changes)
-                changes.estimateHours = nil
+                changes.fields = [:]
                 _ = try store.createTask(title: "No estimate", changes)
                 changes.completed = true
-                changes.estimateHours = 5
+                changes.fields = ["Estimate": "5"]
                 _ = try store.createTask(title: "Done", changes)
                 _ = try store.createTask(title: "Unscheduled")
                 let days = try store.workload(from: "2027-01-05", to: "2027-01-06")

@@ -1,15 +1,14 @@
 import AppKit
 
 /// What a view's sections are made of.
-/// What the list, board and workload are split by: nothing, the project, the priority, or any custom field.
+/// What the list, board and workload are split by: nothing, the project, or any custom field.
 enum Grouping: Equatable {
-    case none, project, priority, field(String)
+    case none, project, field(String)
 
     init(_ text: String) {
         switch text {
         case "none": self = .none
         case "project": self = .project
-        case "priority": self = .priority
         default: self = .field(String(text.dropFirst("field:".count)))
         }
     }
@@ -18,14 +17,13 @@ enum Grouping: Equatable {
         switch self {
         case .none: return "none"
         case .project: return "project"
-        case .priority: return "priority"
         case .field(let name): return "field:" + name
         }
     }
 
-    /// The grouping a list column offers on its menu; nil for columns that cannot group (Name, Due date, Estimate).
+    /// The grouping a list column offers on its menu; nil for columns that cannot group (Name, Due date).
     static func forColumn(_ id: String) -> Grouping? {
-        id.hasPrefix("field:") ? Grouping(id) : ["project": Grouping.project, "priority": .priority][id]
+        id.hasPrefix("field:") ? Grouping(id) : ["project": Grouping.project][id]
     }
 }
 
@@ -78,7 +76,6 @@ extension AppModel {
         switch grouping {
         case .none: return "None"
         case .project: return "Project"
-        case .priority: return "Priority"
         case .field(let name): return name
         }
     }
@@ -178,10 +175,10 @@ extension AppModel {
 
     static let sortNames = [
         "start": "Start date", "due": "Due date", "created": "Created on", "updated": "Last modified on",
-        "completed": "Completed on", "name": "Name", "estimate": "Estimate", "project": "Project", "priority": "Priority"
+        "completed": "Completed on", "name": "Name", "project": "Project"
     ]
 
-    static let sortKeys = ["start", "due", "created", "updated", "completed", "name", "estimate", "priority", "project"]
+    static let sortKeys = ["start", "due", "created", "updated", "completed", "name", "project"]
 
     /// "Sort", or "Sort: Due date ↑".
     var sortLabel: String {
@@ -240,8 +237,7 @@ extension AppModel {
         "created": { padded($0.id) },
         "updated": { $0.updatedAt },
         "blockedBy": { padded($0.blockedBy.min()) },
-        "blocking": { padded($0.blocks.min()) },
-        "priority": { $0.priority == .none ? nil : String($0.priority.rawValue) }
+        "blocking": { padded($0.blocks.min()) }
     ]
 
     /// Options sort in their own order, numbers by size, everything else as text.
@@ -276,7 +272,6 @@ extension AppModel {
         switch grouping {
         case .none: return [BoardColumn(id: "all", title: "All tasks", value: nil, colorIndex: 0, tasks: sortTasks(visible))]
         case .project: return projectColumns(visible)
-        case .priority: return priorityColumns(visible)
         case .field(let name): return fieldColumns(visible, field(name))
         }
     }
@@ -301,15 +296,6 @@ extension AppModel {
     /// Dates read as "5 Jan 2027"; everything else as typed.
     static func sectionTitle(_ value: String, _ field: CustomField) -> String {
         field.type == .date ? Format.shortDate(value) : field.shown(value)
-    }
-
-    /// Urgent to low, each in its priority colour, then "No priority".
-    func priorityColumns(_ visible: [TaskItem]) -> [BoardColumn] {
-        let levels = [Priority.urgent, .high, .medium, .low].map { level in
-            BoardColumn(id: "priority:" + level.name, title: level.name.capitalized, value: level.name,
-                        colorIndex: Theme.priorityIndex(level) ?? 7, tasks: sortTasks(visible.filter { $0.priority == level }))
-        }
-        return withLoose(levels, visible.filter { $0.priority == .none }, "No priority")
     }
 
     func projectColumns(_ visible: [TaskItem]) -> [BoardColumn] {
@@ -342,23 +328,37 @@ extension AppModel {
         switch Grouping(state.colorBy) {
         case .none: return nil
         case .project: return task.project.map(projectColor)
-        case .priority: return Theme.priorityIndex(task.priority)
         case .field(let name): return field(name).flatMap { field in task.fields[name].map(field.color) }
         }
     }
 
-    /// The task's select values (Priority first), as chips: leaving out the grouped field.
     /// A card's chips: one per shown column that has a value, in column order (Options on the board picks the
-    /// columns, shared with the list). Due date and estimate are in the footer; the grouped value is the column
+    /// columns, shared with the list). Due date and the hours field are in the footer; the grouped value is the column
     /// the card sits in, so it is left out.
     func chips(for task: TaskItem) -> [(text: String, color: Int)] {
         allListColumns.filter { shows($0.id) }.compactMap { chip($0.id, task) }
     }
 
+    /// The workload's name for the hours it adds up: the hours field's name ("Estimate"), or "Hours" without one.
+    var hoursTitle: String {
+        settings.hoursField ?? "Hours"
+    }
+
+    /// Cards show the hours field in their footer, as a badge, while its column is shown.
+    var showsHours: Bool {
+        settings.hoursField.map { shows("field:" + $0) } ?? false
+    }
+
+    /// The task's hours as its field shows them ("6h"), or nil without any.
+    func hoursText(_ task: TaskItem) -> String? {
+        guard let name = settings.hoursField, let value = task.fields[name] else { return nil }
+        return field(name)?.shown(value) ?? value
+    }
+
     /// Slot 7 is the neutral grey chip, for values without a colour of their own.
     func chip(_ column: String, _ task: TaskItem) -> (text: String, color: Int)? {
         if let field = customField(column) {
-            guard field.name != groupField?.name, field.applies(to: task.project) else { return nil }
+            guard field.name != groupField?.name, field.name != settings.hoursField, field.applies(to: task.project) else { return nil }
             return task.fields[field.name].map { fieldChip($0, field) }
         }
         return builtInChip(column, task)
@@ -370,8 +370,6 @@ extension AppModel {
 
     private func builtInChip(_ column: String, _ task: TaskItem) -> (text: String, color: Int)? {
         switch column {
-        case "priority":
-            return grouping == .priority ? nil : Theme.priorityIndex(task.priority).map { (task.priority.name.capitalized, $0) }
         case "project":
             return grouping == .project ? nil : task.project.map { ($0, projectColor($0)) }
         default:
@@ -500,7 +498,7 @@ extension AppModel {
 
     // MARK: - List columns
 
-    /// Due date, estimate, priority, project, then every custom field; in the saved order, minus hidden ones.
+    /// Due date, project, then every custom field; in the saved order, minus hidden ones.
     /// Every row asks for this, so it is worked out once per change of fields or view state.
     var allListColumns: [ListColumn] {
         if let cache = listColumnsCache, cache.fields == fields, cache.state == state, cache.project == projectFilter {
@@ -529,7 +527,7 @@ extension AppModel {
 
     /// The columns every list can show, with their starting widths; the last five are read-only.
     static let builtInColumns = [
-        ("due", "Due date", 130.0), ("estimate", "Estimate", 100.0), ("priority", "Priority", 110.0), ("project", "Project", 140.0),
+        ("due", "Due date", 130.0), ("project", "Project", 140.0),
         ("blockedBy", "Blocked by", 130.0), ("blocking", "Blocking", 130.0),
         ("created", "Created on", 120.0), ("updated", "Last modified on", 140.0), ("completed", "Completed on", 130.0)
     ]
@@ -653,13 +651,12 @@ extension AppModel {
         return columns().first(where: { $0.tasks.contains(task) })?.id != column.id
     }
 
-    /// What moving a task into a section sets: its project, priority or field value.
+    /// What moving a task into a section sets: its project or field value.
     func sectionChange(to column: BoardColumn) -> TaskChanges {
         var changes = TaskChanges()
         switch grouping {
         case .none: break
         case .project: changes.project = .some(column.value)
-        case .priority: changes.priority = column.value.flatMap(Priority.parse) ?? Priority.none
         case .field(let name): changes.fields = [name: column.value]
         }
         return changes

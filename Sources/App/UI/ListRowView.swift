@@ -11,7 +11,7 @@ import SwiftUI
 
 /// What a list cell holds, and so what a click on it does.
 enum CellKind: Equatable {
-    /// Edited in place: typed (estimate, text and number fields) or picked from a popover.
+    /// Edited in place: typed (text and number fields) or picked from a popover.
     case edit(RowEdit.Kind)
     case project
     case stamp(String)
@@ -28,10 +28,10 @@ enum CellKind: Equatable {
         if ReadOnlyCell.stamps.contains(column) {
             return .stamp(Format.stamp(ReadOnlyCell.stamp(task, column)))
         }
-        return builtIn[column] ?? .edit(.priority)
+        return builtIn[column] ?? .stamp("")
     }
 
-    static let builtIn: [String: CellKind] = ["due": .edit(.due), "estimate": .edit(.estimate), "project": .project]
+    static let builtIn: [String: CellKind] = ["due": .edit(.due), "project": .project]
 
     static func forField(_ field: CustomField) -> RowEdit.Kind {
         switch field.type {
@@ -45,7 +45,7 @@ enum CellKind: Equatable {
 /// An editor the row asks for: a text field over `rect` or a popover pointing at it (row coordinates, top left).
 struct RowEdit: Equatable {
     enum Kind: Equatable {
-        case title, estimate, text(String), select(String), priority, due, date(String)
+        case title, text(String), select(String), due, date(String)
     }
 
     let kind: Kind
@@ -53,7 +53,7 @@ struct RowEdit: Equatable {
 
     /// Typed in place rather than picked from a popover.
     var typed: Bool {
-        [.title, .estimate].contains(kind) || Self.fieldName(typedText: kind) != nil
+        kind == .title || Self.fieldName(typedText: kind) != nil
     }
 
     static func fieldName(typedText kind: Kind) -> String? {
@@ -443,8 +443,7 @@ final class TaskRowView: TaskView {
         case .due: drawDate(model.flatMap { Format.dueText(task, today: $0.today) }, color: NSColor(dueColor(task, today: model?.today ?? "")), in: rect)
         case .date(let name): drawDate(task.fields[name].map { Format.dueLabel($0, today: model?.today ?? "") }, color: RowColors.ink, in: rect)
         case .select(let name): drawSelect(name, in: rect)
-        case .priority: drawPriority(in: rect)
-        default: Drawing.text(shownValue(kind), font: Self.font(kind), color: RowColors.ink, in: rect)
+        default: Drawing.text(shownValue(kind), font: Drawing.Fonts.title, color: RowColors.ink, in: rect)
         }
     }
 
@@ -453,11 +452,6 @@ final class TaskRowView: TaskView {
         let raw = Self.typedValue(kind, task)
         guard !raw.isEmpty, let name = RowEdit.fieldName(typedText: kind), let field = model?.field(name) else { return raw }
         return field.shown(raw)
-    }
-
-    func drawPriority(in rect: CGRect) {
-        guard let color = Theme.priorityIndex(task.priority) else { return }
-        Drawing.chip(task.priority.name.capitalized, color: color, faded: task.completed, in: rect)
     }
 
     func drawSelect(_ name: String, in rect: CGRect) {
@@ -492,20 +486,9 @@ final class TaskRowView: TaskView {
 
     // MARK: Drawing helpers
 
-    /// The text of a cell typed in place: the title, the estimate ("6h") or a text field's value.
+    /// The text of a cell typed in place: the title, or a text or number field's value as stored.
     static func typedValue(_ kind: RowEdit.Kind, _ task: TaskItem) -> String {
-        if kind == .title {
-            return task.title
-        }
-        if kind == .estimate {
-            return task.estimateHours.map(Format.hours) ?? ""
-        }
-        return RowEdit.fieldName(typedText: kind).flatMap { task.fields[$0] } ?? ""
-    }
-
-    /// The estimate is a little smaller, as in the SwiftUI cells.
-    static func font(_ kind: RowEdit.Kind) -> NSFont {
-        kind == .estimate ? Drawing.Fonts.cell : Drawing.Fonts.title
+        kind == .title ? task.title : RowEdit.fieldName(typedText: kind).flatMap { task.fields[$0] } ?? ""
     }
 
 }

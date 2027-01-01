@@ -342,6 +342,19 @@ struct CapacitySettings: View {
                 .frame(width: 44)
                 .modifier(InputFrame(boxed: true, focused: false))
             }
+            HStack {
+                Text("Hours come from")
+                DropMenu(items: hoursChoices) {
+                    HStack(spacing: 6) {
+                        Text(model.settings.hoursField ?? "None")
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundColor(Theme.inkSoft)
+                    }
+                }
+                .buttonStyle(OutlineButtonStyle())
+                .fixedSize()
+            }
+            Text("The workload adds up this number field for each task. Add a number field in Fields to pick it here.")
+                .font(.system(size: 11)).foregroundColor(Theme.inkSoft)
             Text("Working days").font(.system(size: 12, weight: .semibold))
             HStack(spacing: 2) {
                 ForEach([2, 3, 4, 5, 6, 7, 1], id: \.self) { weekday in
@@ -366,6 +379,16 @@ struct CapacitySettings: View {
                     .buttonStyle(OutlineButtonStyle())
             }
         }
+    }
+
+    /// "None", then every number field.
+    func hoursChoices() -> [MenuItem] {
+        [.action("None", checked: model.settings.hoursField == nil) { model.saveSettings(model.settings.with(hoursField: nil)) }]
+            + model.fields.filter { $0.type == .number }.map { field in
+                .action(field.name, checked: model.settings.hoursField == field.name) {
+                    model.saveSettings(model.settings.with(hoursField: field.name))
+                }
+            }
     }
 
     func addDayOff() {

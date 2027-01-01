@@ -8,11 +8,9 @@ enum ToolJSON {
             "title": task.title,
             "description": task.description,
             "completed": task.completed,
-            "priority": task.priority.name,
             "project": task.project,
             "start_date": task.startDate,
             "due_date": task.dueDate,
-            "estimate_hours": task.estimateHours,
             "fields": task.fields,
             "blocks": task.blocks.map(TaskID.format),
             "blocked_by": task.blockedBy.map(TaskID.format),
@@ -58,7 +56,8 @@ enum ToolJSON {
     static func settings(_ settings: WorkSettings) -> [String: Any] {
         ["capacity_hours": settings.capacityHours,
          "working_days": settings.workingDays.sorted().map { WorkSettings.weekdayNames[($0 - 1) % 7] },
-         "days_off": settings.daysOff.sorted()]
+         "days_off": settings.daysOff.sorted(),
+         "hours_field": settings.hoursField ?? NSNull()]
     }
 
     static func workload(_ days: [WorkloadDay]) -> [String: Any] {

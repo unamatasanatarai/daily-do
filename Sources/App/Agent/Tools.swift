@@ -36,13 +36,16 @@ enum Tools {
         """
         Daily Do! (DayDo) is the user's offline task list (single user). Today is \(today).
         Task IDs look like \(TaskID.format(12)). Dates are YYYY-MM-DD.
-        A task has a title, description, priority (none/low/medium/high/urgent), project, due date \
-        (one due_date, or a range from start_date to due_date), estimate_hours, comments and custom fields.
-        Status is a custom select field, not a built-in: change it with update_task fields={"Status": "In progress"}. \
-        Call list_fields to see every field and its options. Completed (true/false) is separate from Status.
+        A task has a title, description, project, due date (one due_date, or a range from start_date to due_date), \
+        comments and custom fields.
+        Status, Priority and Estimate are custom fields, not built-ins: set them with \
+        update_task fields={"Status": "In progress", "Priority": "High", "Estimate": "3"}. \
+        Call list_fields to see every field, its options and the projects that use it (a field limited to some \
+        projects cannot be set on tasks elsewhere). Completed (true/false) is separate from Status.
         "A blocks B" is link_tasks blocker=A blocked=B; a task is_blocked while any blocker is still open.
-        workload spreads each task's estimate_hours evenly over the working days of its date range and compares \
-        each day's total with the daily capacity (get_settings / set_settings).
+        workload spreads each task's hours (the number field named by get_settings hours_field, usually Estimate) \
+        evenly over the working days of its date range and compares each day's total with the daily capacity \
+        (get_settings / set_settings).
         Select options have a colour from 0 to 6; projects from 0 to 14.
         Everything the app can do, these tools can do too.
         """
@@ -60,11 +63,9 @@ enum Tools {
         "title": prop("string", "Short title"),
         "description": prop("string", "Longer text"),
         "completed": prop("boolean", "Whether the task is done; independent of the Status field"),
-        "priority": ["type": "string", "enum": Priority.allCases.map(\.name), "description": "Priority"] as [String: Any],
         "project": prop(["string", "null"], "Project name; created when new. null removes the project"),
         "start_date": prop(["string", "null"], "First day of a due date range (YYYY-MM-DD); needs due_date. null clears"),
         "due_date": prop(["string", "null"], "Due date, or the last day of a range (YYYY-MM-DD). null clears"),
-        "estimate_hours": prop(["number", "null"], "Estimated hours of work. null clears"),
         "fields": prop("object", "Custom field values by field name, e.g. {\"Status\": \"In progress\"}; null clears one"),
         "after": prop(["string", "null"], "Place the task right after this task in the manual order; null puts it first")
     ]
@@ -84,7 +85,6 @@ enum Tools {
                 "query": prop("string", "Words to find in ID, title, description, project, field values and comments; case and accents ignored"),
                 "project": prop("string", "Only this project"),
                 "completed": prop("boolean", "Only completed (true) or open (false) tasks"),
-                "priority": prop("string", "Only this priority"),
                 "blocked": prop("boolean", "Only tasks that are (true) or are not (false) blocked by an open task"),
                 "fields": prop("object", "Field values to match, e.g. {\"Status\": \"Waiting\"}"),
                 "due_after": prop("string", "Due on or after this date"),
@@ -107,7 +107,7 @@ enum Tools {
                                             "after": prop(["string", "null"], "Place the first right after this task, the rest after it; null puts them first")])
                 .filter { $0.key != "title" },
              required: ["titles"], primary: nil, run: createTasks),
-        Tool(name: "duplicate_task", description: "Copy a task (title \"Copy of …\", same description, priority, project, dates, estimate and fields) right after it.",
+        Tool(name: "duplicate_task", description: "Copy a task (title \"Copy of …\", same description, project, dates and fields) right after it.",
              properties: ["id": idProp], required: ["id"], primary: "id") { store, args in
             ToolJSON.task(try store.duplicateTask(try args.requiredTaskID("id")), full: true)
         },
@@ -194,18 +194,19 @@ enum Tools {
             try relation(store, args, link: false)
         },
         Tool(name: "workload",
-             description: "Planned hours per day: each open task's estimate_hours spread evenly over its date range. Default: today and the next 13 days.",
+             description: "Planned hours per day: each open task's hours (the hours_field setting) spread evenly over its date range. Default: today and the next 13 days.",
              properties: ["from": prop("string", "First day (YYYY-MM-DD)"), "to": prop("string", "Last day (YYYY-MM-DD)"),
                           "include_completed": prop("boolean", "Count completed tasks too")],
              required: [], primary: nil, run: workload),
-        Tool(name: "get_settings", description: "Workload settings: hours of capacity per working day, the working weekdays and days off.",
+        Tool(name: "get_settings", description: "Workload settings: hours of capacity per working day, the working weekdays, days off and the number field that holds each task's hours.",
              properties: [:], required: [], primary: nil) { store, _ in
             ToolJSON.settings(try store.settings())
         },
         Tool(name: "set_settings", description: "Change workload settings. Only the given ones change.",
              properties: ["capacity_hours": prop("number", "Hours of work that fit in a working day (0-24)"),
                           "working_days": prop("array", "Working weekdays, like [\"mon\",\"tue\",\"wed\",\"thu\",\"fri\"]"),
-                          "days_off": prop("array", "Dates with no capacity (YYYY-MM-DD); replaces the list")],
+                          "days_off": prop("array", "Dates with no capacity (YYYY-MM-DD); replaces the list"),
+                          "hours_field": prop(["string", "null"], "The number field that holds each task's hours; null plans no hours")],
              required: [], primary: nil, run: setSettings)
     ]
 
@@ -214,6 +215,7 @@ enum Tools {
         settings.capacityHours = try args.double("capacity_hours") ?? settings.capacityHours
         settings.workingDays = try args.strings("working_days").map(weekdays) ?? settings.workingDays
         settings.daysOff = try args.strings("days_off").map(Set.init) ?? settings.daysOff
+        settings.hoursField = try args.nullable("hours_field", args.string) ?? settings.hoursField
         try store.saveSettings(settings)
         return ToolJSON.settings(try store.settings())
     }

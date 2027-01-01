@@ -49,7 +49,6 @@ enum AgentTests {
             try expectError("'missing' is required") { _ = try args.requiredString("missing") }
             try expectError("must be an object") { _ = try args.object("obj") }
             try expectError("must be text") { _ = try args.strings("bad") }
-            try expectError("must be one of none") { _ = try args.priority("s") }
             try expectError("must be one of position") { _ = try args.sort("s") }
         }
 
@@ -64,13 +63,16 @@ enum AgentTests {
         }
 
         test("Tool arguments build task changes and filters") {
-            let changes = try ToolArgs(values: ["title": "T", "priority": "low", "due_date": NSNull(), "estimate_hours": "2",
-                                                "fields": ["Status": "Done"], "completed": false]).taskChanges()
+            let changes = try ToolArgs(values: ["title": "T", "due_date": NSNull(), "fields": ["Status": "Done"],
+                                                "completed": false]).taskChanges()
             try expectEqual(changes.title, "T")
-            try expectEqual(changes.priority, .low)
             try expect(changes.dueDate == .some(nil) && changes.startDate == nil)
-            try expect(changes.estimateHours == .some(2))
             try expectEqual(changes.completed, false)
+            try expectError(#"'priority' is no longer an argument: Priority is a custom field, set it with fields={"Priority": …}"#) {
+                _ = try ToolArgs(values: ["priority": "low"]).taskChanges()
+            }
+            try expectError("'estimate_hours' is no longer an argument") { _ = try ToolArgs(values: ["estimate_hours": 2]).taskChanges() }
+            try expectError("'priority' is no longer") { _ = try ToolArgs(values: ["priority": "low"]).taskFilter() }
             let filter = try ToolArgs(values: ["sort": "DUE", "fields": ["Status": "Done", "X": NSNull()]]).taskFilter()
             try expectEqual(filter.sort, .due)
             try expectEqual(filter.limit, 50)
@@ -157,20 +159,20 @@ enum AgentTests {
 
         test("Duplicate, follow-up, many tasks and option removal work over MCP") {
             try withStore { store in
-                let original = try store.createTask(title: "Write", { var c = TaskChanges(); c.estimateHours = .some(3); c.project = .some("Home"); return c }())
+                let original = try store.createTask(title: "Write", { var c = TaskChanges(); c.fields = ["Estimate": "3"]; c.project = .some("Home"); return c }())
                 let other = try store.createTask(title: "Other")
                 let copy = try call(store, "duplicate_task", ["id": TaskID.format(original.id)])
                 try expectEqual(copy["title"] as? String, "Copy of Write")
-                try expectEqual(copy["estimate_hours"] as? Double, 3)
+                try expectEqual((copy["fields"] as? [String: String])?["Estimate"], "3")
                 try expectEqual(copy["project"] as? String, "Home")
                 let follow = try call(store, "follow_up_task", ["id": original.id])
                 try expectEqual(follow["title"] as? String, "Followup on: Write")
                 try expectEqual(follow["blocked_by"] as? [String], [TaskID.format(original.id)])
                 try expectEqual(try store.allTasks().map(\.title), ["Write", "Followup on: Write", "Copy of Write", "Other"])
-                let many = try call(store, "create_tasks", ["titles": [" A ", "", "B"], "priority": "high", "after": TaskID.format(other.id)])
+                let many = try call(store, "create_tasks", ["titles": [" A ", "", "B"], "fields": ["Priority": "high"], "after": TaskID.format(other.id)])
                 try expectEqual(many["count"] as? Int, 2)
                 try expectEqual(try store.allTasks().suffix(3).map(\.title), ["Other", "A", "B"])
-                try expect(try store.allTasks().suffix(2).allSatisfy { $0.priority == .high })
+                try expect(try store.allTasks().suffix(2).allSatisfy { $0.fields["Priority"] == "High" })
                 _ = try call(store, "create_tasks", ["titles": "Top\n\n", "after": NSNull()])
                 try expectEqual(try store.allTasks().first?.title, "Top")
                 _ = try store.createField(name: "Size", type: .select, options: ["S", "L"])
@@ -195,7 +197,7 @@ enum AgentTests {
 
         test("Task tools create, place, update, show, list and delete") {
             try withStore { store in
-                let first = try call(store, "create_task", ["title": "First", "priority": "high"])
+                let first = try call(store, "create_task", ["title": "First", "fields": ["Priority": "high"]])
                 let second = try call(store, "create_task", ["title": "Second", "after": NSNull(), "fields": ["Status": "Done"]])
                 try expectEqual(second["fields"] as? [String: String], ["Status": "Done"])
                 let listed = try call(store, "list_tasks", ["sort": "position"])
@@ -231,7 +233,7 @@ enum AgentTests {
 
         test("Workload tool defaults to two weeks from today") {
             try withStore { store in
-                _ = try call(store, "create_task", ["title": "Now", "due_date": Day.today(), "estimate_hours": 2])
+                _ = try call(store, "create_task", ["title": "Now", "due_date": Day.today(), "fields": ["Estimate": "2"]])
                 let json = try call(store, "workload")
                 try expectEqual((json["days"] as? [Any])?.count, 14)
                 try expectEqual(json["total_hours"] as? Double, 2)
@@ -245,7 +247,7 @@ enum AgentTests {
                 let created = try call(store, "create_field", ["name": "Energy", "type": "Select", "options": "Low,High", "default": "Low"])
                 try expectEqual(optionNames(created), ["Low", "High"])
                 try expectError("'type' must be one of") { _ = try call(store, "create_field", ["name": "X", "type": "color"]) }
-                try expectEqual((try call(store, "list_fields")["fields"] as? [Any])?.count, 2)
+                try expectEqual((try call(store, "list_fields")["fields"] as? [Any])?.count, 4) // Status, Priority, Estimate, Energy
                 let renamed = try call(store, "update_field", ["name": "Energy", "rename_option_from": "Low", "rename_option_to": "Calm",
                                                                "new_name": "Mood", "default": NSNull()])
                 try expectEqual(renamed["name"] as? String, "Mood")
@@ -342,8 +344,8 @@ enum AgentTests {
         test("CLI runs tools with bare words and key=value pairs") {
             try withStore { store in
                 let capture = Capture()
-                try expectEqual(CLI.run(["DayDo", "add", "Buy milk", "priority=high", #"fields={"Status":"Waiting"}"#], io: capture.io) { store }, 0)
-                try expectEqual(decodeJSON(capture.output[0])["priority"] as? String, "high")
+                try expectEqual(CLI.run(["DayDo", "add", "Buy milk", #"fields={"Status":"Waiting","Priority":"high"}"#], io: capture.io) { store }, 0)
+                try expectEqual((decodeJSON(capture.output[0])["fields"] as? [String: String])?["Priority"], "High")
                 try expectEqual(CLI.run(["DayDo", "comment", "DD-1", "body=Got it"], io: capture.io) { store }, 0)
                 try expectEqual(decodeJSON(capture.output[1])["author"] as? String, "cli")
                 try expectEqual(CLI.run(["DayDo", "search", "milk"], io: capture.io) { store }, 0)

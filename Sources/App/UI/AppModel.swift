@@ -42,6 +42,23 @@ struct ViewState: Codable, Equatable {
     var colorBy = "project"
     var countCompleted = true
     var zoom = WorkloadZoom.daysLarge.rawValue
+
+    /// Views saved while Priority and Estimate were built in name them "priority" and "estimate"; they are the
+    /// fields "Priority" and "Estimate" now.
+    func upgraded() -> ViewState {
+        var state = self
+        state.grouping = Self.renamed(grouping)
+        state.sortKey = Self.renamed(sortKey)
+        state.colorBy = Self.renamed(colorBy)
+        state.hiddenColumns = hiddenColumns.map(Self.renamed)
+        state.columnOrder = columnOrder.map(Self.renamed)
+        state.widths = Dictionary(widths.map { (Self.renamed($0.key), $0.value) }) { first, _ in first }
+        return state
+    }
+
+    static func renamed(_ key: String) -> String {
+        ["priority": "field:Priority", "estimate": "field:Estimate"][key] ?? key
+    }
 }
 
 /// A task being typed into a section before it exists.
@@ -206,7 +223,7 @@ final class AppModel: ObservableObject {
         loadingState = true
         defer { loadingState = false }
         let saved = (try? store.setting(stateKey)).flatMap { $0 }.flatMap { try? JSONDecoder().decode(ViewState.self, from: Data($0.utf8)) }
-        state = saved ?? ViewState()
+        state = (saved ?? ViewState()).upgraded()
     }
 
     func saveState() {
@@ -275,38 +292,18 @@ final class AppModel: ObservableObject {
         update(id, changes)
     }
 
-    func setField(_ id: Int64, _ name: String, _ value: String?) {
-        var changes = TaskChanges()
-        changes.fields = [name: value]
-        update(id, changes)
-    }
-
-    func setPriority(_ id: Int64, _ priority: Priority) {
-        var changes = TaskChanges()
-        changes.priority = priority
-        update(id, changes)
-    }
-
     func setProject(_ id: Int64, _ project: String?) {
         var changes = TaskChanges()
         changes.project = .some(project)
         update(id, changes)
     }
 
-    /// Hours typed into an estimate cell; empty clears, anything else that is not a number is ignored.
-    /// Hours, typed with or without the unit: "6", "6h", "1,5 h".
-    func setEstimate(_ id: Int64, _ text: String) {
-        guard let hours = Self.parseNumber(text.replacingOccurrences(of: "h", with: "")) else { return }
+    func setField(_ id: Int64, _ name: String, _ value: String?) {
         var changes = TaskChanges()
-        changes.estimateHours = .some(hours)
+        changes.fields = [name: value]
         update(id, changes)
     }
 
-    /// Empty means no value; text that is not a number means leave it alone. A comma works as decimal point.
-    static func parseNumber(_ text: String) -> Double?? {
-        guard let text = nonEmpty(text) else { return .some(nil) }
-        return Double(text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)).map { Optional($0) }
-    }
 
     func delete(_ id: Int64) {
         change {

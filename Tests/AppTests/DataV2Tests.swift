@@ -41,6 +41,32 @@ enum DataV2Tests {
             try expect(try store.requireTask(1).comments.first?.editedAt == nil)
             try expect(try store.activity(for: 1).isEmpty)
         }
+
+        test("Upgrading turns built-in priorities and estimates into the Priority and Estimate fields") {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-migrate-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let path = folder.appendingPathComponent("old.sqlite").path
+            do {
+                let old = try SQLiteDatabase(path: path)
+                try old.execute(Store.schemaV1 + """
+                    PRAGMA user_version = 1;
+                    INSERT INTO fields (name, type, options, position) VALUES ('priority', 'text', '[]', 1);
+                    INSERT INTO tasks (title, position, created_at, updated_at, priority, estimate_hours) VALUES
+                        ('Urgent', 1, 'x', 'x', 4, 6), ('High', 2, 'x', 'x', 3, 2.5), ('Medium', 3, 'x', 'x', 2, NULL),
+                        ('Low', 4, 'x', 'x', 1, 0), ('None', 5, 'x', 'x', 0, NULL);
+                    """)
+            }
+            let store = try Store.open(path: path)
+            try expectEqual(try store.fields().map(\.name), ["Status", "priority", "Priority (built-in)", "Estimate"])
+            let tasks = try store.allTasks()
+            try expectEqual(tasks.map { $0.fields["Priority (built-in)"] }, ["Urgent", "High", "Medium", "Low", nil])
+            try expectEqual(tasks.map { $0.fields["Estimate"] }, ["6", "2.5", nil, "0", nil])
+            try expectEqual(tasks.map(\.estimateHours), [6, 2.5, nil, 0, nil])
+            try expectEqual(try store.settings().hoursField, "Estimate")
+            let columns = try store.db.query("PRAGMA table_info(tasks)").map { $0.string("name") }
+            try expect(!columns.contains("priority") && !columns.contains("estimate_hours"), "the old columns are gone")
+        }
     }
 
     // MARK: - Activity and comments
@@ -53,22 +79,20 @@ enum DataV2Tests {
                 changes.title = "Paint walls"
                 changes.description = "Two coats"
                 changes.completed = true
-                changes.priority = .high
                 changes.project = "Home"
                 changes.startDate = "2027-01-01"
                 changes.dueDate = "2027-01-05"
-                changes.estimateHours = 2.5
-                changes.fields = ["Status": "Done"]
+                changes.fields = ["Status": "Done", "Priority": "high", "Estimate": "2,5h"]
                 store.author = "ai"
                 _ = try store.updateTask(task.id, changes)
                 let summaries = try store.activity(for: task.id).map(\.summary)
                 try expectEqual(summaries, [
                     "created this task", "completed this task", "changed the name to “Paint walls”", "changed the description",
-                    "changed the due date to 2027-01-01 – 2027-01-05", "changed the estimate to 2.5 h", "changed Priority to High",
-                    "moved this task to Home", "changed Status to Done"
+                    "changed the due date to 2027-01-01 – 2027-01-05", "moved this task to Home", "changed Estimate to 2.5",
+                    "changed Priority to High", "changed Status to Done"
                 ])
                 try expectEqual(try store.activity(for: task.id).map(\.author), ["me"] + Array(repeating: "ai", count: 8))
-                try expectEqual(try store.activity(for: task.id, limit: 2).map(\.summary), ["moved this task to Home", "changed Status to Done"])
+                try expectEqual(try store.activity(for: task.id, limit: 2).map(\.summary), ["changed Priority to High", "changed Status to Done"])
             }
         }
 
@@ -77,14 +101,12 @@ enum DataV2Tests {
             old.completed = true
             old.project = "Home"
             old.dueDate = "2027-01-05"
-            old.estimateHours = 3
             old.fields = ["Status": "Done"]
             let new = TaskItem(id: 1, title: "T")
             try expectEqual(Store.changeSummaries(from: old, to: new), [
-                "marked this task incomplete", "removed the due date", "removed the estimate", "removed this task from Home", "cleared Status"
+                "marked this task incomplete", "removed the due date", "removed this task from Home", "cleared Status"
             ])
             try expect(Store.changeSummaries(from: new, to: new).isEmpty)
-            try expectEqual(Store.hoursText(4), "4")
         }
 
         test("Dependencies are recorded on both tasks; comments can be edited") {
@@ -184,7 +206,7 @@ enum DataV2Tests {
 
         test("Settings are saved, read back and checked") {
             try withStore { store in
-                try expectEqual(try store.settings(), WorkSettings())
+                try expectEqual(try store.settings(), WorkSettings().with(hoursField: "Estimate"))
                 var settings = WorkSettings()
                 settings.capacityHours = 6.5
                 settings.workingDays = [2, 3, 4, 5]
@@ -216,7 +238,6 @@ enum DataV2Tests {
             try expectEqual(order(.start), [2, 1, 3])
             try expectEqual(order(.completed), [1, 2, 3])
             try expectEqual(order(.name), [2, 1, 3])
-            try expectEqual(order(.estimate), [2, 1, 3])
             try expectEqual(order(.project), [1, 2, 3])
         }
     }

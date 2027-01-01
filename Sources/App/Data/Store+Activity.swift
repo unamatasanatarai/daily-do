@@ -23,7 +23,7 @@ extension Store {
     /// One readable line per property that differs between the two versions of a task.
     static func changeSummaries(from old: TaskItem, to new: TaskItem) -> [String] {
         [completionSummary(old, new), titleSummary(old, new), descriptionSummary(old, new), dateSummary(old, new),
-         estimateSummary(old, new), prioritySummary(old, new), projectSummary(old, new)].compactMap { $0 }
+         projectSummary(old, new)].compactMap { $0 }
             + fieldSummaries(old.fields, new.fields)
     }
 
@@ -48,19 +48,6 @@ extension Store {
     /// "2027-01-05", or "2027-01-03 – 2027-01-05" for a range.
     static func dateRange(_ task: TaskItem) -> String? {
         task.dueDate.map { due in task.startDate.map { "\($0) – \(due)" } ?? due }
-    }
-
-    static func estimateSummary(_ old: TaskItem, _ new: TaskItem) -> String? {
-        guard old.estimateHours != new.estimateHours else { return nil }
-        return new.estimateHours.map { "changed the estimate to \(hoursText($0)) h" } ?? "removed the estimate"
-    }
-
-    static func hoursText(_ hours: Double) -> String {
-        hours == hours.rounded() ? String(Int(hours)) : String(hours)
-    }
-
-    static func prioritySummary(_ old: TaskItem, _ new: TaskItem) -> String? {
-        old.priority == new.priority ? nil : "changed Priority to \(new.priority.name.capitalized)"
     }
 
     static func projectSummary(_ old: TaskItem, _ new: TaskItem) -> String? {
@@ -99,7 +86,11 @@ extension Store {
     func settings() throws -> WorkSettings {
         let rows = try db.query("SELECT key, value FROM settings")
         let values = Dictionary(uniqueKeysWithValues: rows.map { ($0.string("key"), $0.string("value")) })
-        return Self.settings(from: values)
+        var settings = Self.settings(from: values)
+        settings.hoursField = try values["hours_field"].flatMap { Int64($0) }.flatMap { id in
+            try db.query("SELECT name FROM fields WHERE id = ? AND type = 'number'", [id]).first?.string("name")
+        }
+        return settings
     }
 
     static func settings(from values: [String: String]) -> WorkSettings {
@@ -127,6 +118,14 @@ extension Store {
         try db.run("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", [key, value])
     }
 
+    /// The hours field as stored: its id, so a renamed field stays chosen; "" for none. Only a number field will do.
+    private func hoursFieldID(_ name: String?) throws -> String {
+        guard let name = name else { return "" }
+        let field = try requireField(name)
+        guard field.type == .number else { throw AppError("hours_field must be a number field; '\(field.name)' is \(field.type.rawValue)") }
+        return String(field.id)
+    }
+
     func saveSettings(_ settings: WorkSettings) throws {
         guard settings.capacityHours.isFinite, (0...24).contains(settings.capacityHours) else {
             throw AppError("capacity_hours must be between 0 and 24")
@@ -136,7 +135,8 @@ extension Store {
         }
         let values = ["capacity_hours": String(settings.capacityHours),
                       "working_days": settings.workingDays.sorted().map(String.init).joined(separator: ","),
-                      "days_off": settings.daysOff.sorted().joined(separator: ",")]
+                      "days_off": settings.daysOff.sorted().joined(separator: ","),
+                      "hours_field": try hoursFieldID(settings.hoursField)]
         try db.transaction {
             for (key, value) in values {
                 try db.run("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", [key, value])

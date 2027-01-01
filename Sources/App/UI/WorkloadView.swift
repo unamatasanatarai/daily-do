@@ -108,7 +108,7 @@ struct WorkloadLabels: View {
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(Theme.sunken))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Total Estimate").font(.system(size: 13, weight: .semibold))
+                    Text("Total \(model.hoursTitle)").font(.system(size: 13, weight: .semibold))
                     Text("\(Format.number(model.settings.capacityHours)) h capacity").font(.system(size: 11)).foregroundColor(Theme.inkSoft)
                 }
             }
@@ -458,7 +458,7 @@ struct DayLoadCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(Format.longDate(day.date)).font(.system(size: 13, weight: .semibold))
             Hairline()
-            row("Estimate", Format.hours(day.hours), bold: true)
+            row(model.hoursTitle, Format.hours(day.hours), bold: true)
             ForEach(day.byProject, id: \.project) { item in
                 HStack(spacing: 6) {
                     RoundedRectangle(cornerRadius: 2).fill(Theme.pastel(model.projectColor(item.project))).frame(width: 9, height: 9)
@@ -573,14 +573,14 @@ struct WorkloadOptions: View {
     @EnvironmentObject var model: AppModel
 
     func colorChoices() -> [MenuItem] {
-        (["project", "priority", "none"] + model.selectFields.map { "field:" + $0.name }).map { key in
+        (["project", "none"] + model.selectFields.map { "field:" + $0.name }).map { key in
             .action(Self.colorByTitle(key), checked: model.state.colorBy == key) { model.state.colorBy = key }
         }
     }
 
-    /// "Project", "Priority", "None", or the field's name.
+    /// "Project", "None", or the field's name.
     static func colorByTitle(_ key: String) -> String {
-        ["project": "Project", "priority": "Priority", "none": "None"][key] ?? String(key.dropFirst("field:".count))
+        ["project": "Project", "none": "None"][key] ?? String(key.dropFirst("field:".count))
     }
 
     var body: some View {

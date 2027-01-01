@@ -344,7 +344,7 @@ struct ListRow: View {
 
     @ViewBuilder var textEditor: some View {
         if let edit = editing, edit.typed {
-            RowTextEditor(value: TaskRowView.typedValue(edit.kind, task), font: Font(TaskRowView.font(edit.kind)),
+            RowTextEditor(value: TaskRowView.typedValue(edit.kind, task), font: Font(Drawing.Fonts.title),
                           commit: { Self.commit(edit.kind, $0, task: task, model: model) }, close: { editing = nil })
                 .frame(width: edit.rect.width, height: edit.rect.height)
                 .padding(.leading, edit.rect.minX)
@@ -354,13 +354,12 @@ struct ListRow: View {
     static func commit(_ kind: RowEdit.Kind, _ text: String, task: TaskItem, model: AppModel) {
         switch kind {
         case .title: model.rename(task.id, text)
-        case .estimate: model.setEstimate(task.id, text)
         default: RowEdit.fieldName(typedText: kind).map { model.setField(task.id, $0, nonEmpty(text)) }
         }
     }
 }
 
-/// The popover a cell opens: a select field's options, a date field's month, the due dates or the priorities.
+/// The popover a cell opens: a select field's options, a date field's month, or the due dates.
 struct RowPopover: View {
     @EnvironmentObject var model: AppModel
     let task: TaskItem
@@ -371,8 +370,7 @@ struct RowPopover: View {
         switch kind {
         case .select(let name): model.field(name).map { field in SelectFieldPopover(task: task, field: field, close: close) }
         case .date(let name): model.field(name).map { field in DateFieldPopover(task: task, field: field, close: close) }
-        case .due: DatePopover(task: task)
-        default: PriorityPopover(task: task, close: close)
+        default: DatePopover(task: task)
         }
     }
 }

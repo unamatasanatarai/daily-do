@@ -42,7 +42,7 @@ enum ModelTests {
             }
         }
 
-        test("Grouping by priority or by any field; only projects and select options are editable sections") {
+        test("Grouping by Priority or by any field; only projects and select options are editable sections") {
             try UITests.withModel { model, ids in
                 _ = try model.store.createField(name: "Points", type: .number)
                 _ = try model.store.createField(name: "Due", type: .date)
@@ -53,28 +53,41 @@ enum ModelTests {
                 _ = try model.store.updateTask(ids[1], changes)
                 model.reload()
                 try expect(model.sectionsEditable)
-                model.setGrouping(.priority)
+                model.setGrouping(.field("Priority"))
                 try expectEqual(model.groupingTitle, "Priority")
-                try expectEqual(model.columns().map(\.title), ["No priority", "Urgent", "High", "Medium", "Low"])
-                try expectEqual(model.column("priority:high")?.tasks.map(\.id), [ids[0]])
-                try expect(!model.sectionsEditable)
+                try expectEqual(model.columns().map(\.title), ["No Priority", "Urgent", "High", "Medium", "Low"])
+                try expectEqual(model.column("option:High")?.tasks.map(\.id), [ids[0]])
+                try expect(model.sectionsEditable, "Priority is a select field, so its options are editable sections")
                 try expect(model.chips(for: model.task(ids[0])!).allSatisfy { $0.text != "High" })
-                try expectEqual(model.sectionChange(to: model.column("priority:low")!).priority, .low)
-                try expectEqual(model.sectionChange(to: model.columns()[0]).priority, Priority.none)
-                model.addSection("Nope")
-                try expect(model.projects.count == 1 && !model.canEdit(model.column("priority:low")!))
+                try expectEqual(model.sectionChange(to: model.column("option:Low")!).fields["Priority"], "Low")
+                try expect(model.sectionChange(to: model.columns()[0]).fields.keys.contains("Priority"), "No Priority clears it")
                 model.setGrouping(.field("Points"))
                 try expectEqual(model.columns().map(\.title), ["No Points", "9", "10"])
                 try expectEqual(model.sectionChange(to: model.column("option:9")!).fields["Points"], "9")
                 model.setGrouping(.field("Due"))
                 try expectEqual(model.columns().map(\.title), ["No Due", "01.02.2027"])
                 try expect(!model.sectionsEditable)
-                try expectEqual(Grouping("priority").key, "priority")
-                try expect(Grouping.forColumn("project") == .project && Grouping.forColumn("priority") == .priority)
+                try expectEqual(Grouping("field:Priority").key, "field:Priority")
+                try expect(Grouping.forColumn("project") == .project && Grouping.forColumn("priority") == nil)
                 try expect(Grouping.forColumn("field:Points") == .field("Points") && Grouping.forColumn("due") == nil)
-                model.state.colorBy = "priority"
-                try expectEqual(model.colorIndex(of: model.task(ids[0])!), Theme.priorityIndex(.high))
-                try expectEqual(WorkloadOptions.colorByTitle("priority"), "Priority")
+                model.state.colorBy = "field:Priority"
+                try expectEqual(model.colorIndex(of: model.task(ids[0])!), 2)
+                try expectEqual(WorkloadOptions.colorByTitle("field:Priority"), "Priority")
+                var old = ViewState()
+                old.grouping = "priority"
+                old.sortKey = "estimate"
+                old.colorBy = "priority"
+                old.hiddenColumns = ["priority", "due"]
+                old.columnOrder = ["estimate", "project"]
+                old.widths = ["estimate": 90, "field:Estimate": 80, "due": 70]
+                let upgraded = old.upgraded()
+                try expectEqual(upgraded.grouping, "field:Priority")
+                try expectEqual(upgraded.sortKey, "field:Estimate")
+                try expectEqual(upgraded.colorBy, "field:Priority")
+                try expectEqual(upgraded.hiddenColumns, ["field:Priority", "due"])
+                try expectEqual(upgraded.columnOrder, ["field:Estimate", "project"])
+                try expectEqual(upgraded.widths.count, 2) // two widths for one column: one is kept
+                try expectEqual(upgraded.widths["due"], 70)
                 model.setGrouping(.none)
                 try expect(model.sectionChange(to: model.columns()[0]).project == nil)
                 model.setGrouping(.project)
@@ -87,6 +100,7 @@ enum ModelTests {
         test("Without select fields the board groups by project") {
             try UITests.withModel { model, _ in
                 try model.store.deleteField("Status")
+                try model.store.deleteField("Priority")
                 model.reload()
                 model.mode = .board
                 try expectEqual(model.grouping, .project)
@@ -123,15 +137,17 @@ enum ModelTests {
             }
         }
 
-        test("Chips show priority first and leave out the grouped field") {
+        test("Chips follow the column order and leave out the grouped field and the hours field") {
             try UITests.withModel { model, ids in
                 _ = try model.store.createField(name: "Size", type: .select, options: ["S", "L"])
                 model.reload()
                 model.setField(ids[0], "Size", "L")
                 let task = model.task(ids[0]) ?? TaskItem(id: 0, title: "")
-                try expectEqual(model.chips(for: task).map(\.text), ["High", "Work", "L"])
+                try expectEqual(model.chips(for: task).map(\.text), ["Work", "High", "L"])
                 model.setGrouping(.project)
-                try expectEqual(model.chips(for: task).map(\.text), ["High", "In progress", "L"])
+                try expectEqual(model.chips(for: task).map(\.text), ["In progress", "High", "L"])
+                try expectEqual(model.hoursText(task), "4h")
+                try expect(model.showsHours && model.hoursTitle == "Estimate")
                 model.toggleColumn("field:Size")
                 model.toggleColumn("blocking")
                 model.toggleColumn("created")
@@ -222,8 +238,6 @@ enum ModelTests {
                 for key in AppModel.sortKeys {
                     _ = AppModel.builtInSortValue(task, key)
                 }
-                try expectEqual(AppModel.builtInSortValue(task, "priority"), "3")
-                try expect(AppModel.builtInSortValue(model.task(ids[3]) ?? task, "priority") == nil)
                 try expectEqual(AppModel.builtInSortValue(task, "created"), String(format: "%012lld", ids[0]))
                 _ = try model.store.createField(name: "Points", type: .number)
                 _ = try model.store.createField(name: "Note", type: .text)
@@ -251,12 +265,12 @@ enum ModelTests {
                 model.setDescription(ids[1], "Words")
                 model.setDescription(ids[1], "Words")
                 try expectEqual(model.task(ids[1])?.description, "Words")
-                model.setPriority(ids[1], .low)
+                model.setField(ids[1], "Priority", "low")
+                try expectEqual(model.task(ids[1])?.fields["Priority"], "Low")
                 model.setProject(ids[1], "Work")
-                model.setEstimate(ids[1], "2,5")
-                model.setEstimate(ids[1], "lots")
+                model.setField(ids[1], "Estimate", "2,5")
                 try expectEqual(model.task(ids[1])?.estimateHours, 2.5)
-                model.setEstimate(ids[1], "")
+                model.setField(ids[1], "Estimate", nil)
                 try expect(model.task(ids[1])?.estimateHours == nil)
                 model.unlink(blocker: ids[0], blocked: ids[1])
                 model.addDependency(ids[1], ids[3], blockedBy: true)
@@ -371,7 +385,7 @@ enum ModelTests {
             }
         }
 
-        test("Dates are picked, ranged and cleared; estimates take hours with or without the unit") {
+        test("Dates are picked, ranged and cleared; numbers take their prefix or suffix, or none") {
             try UITests.withModel { model, ids in
                 let id = ids[3]
                 model.setDates(id, start: nil, due: "2027-01-09")
@@ -380,12 +394,14 @@ enum ModelTests {
                 try expect(model.task(id)?.startDate == nil && model.task(id)?.dueDate == "2027-01-10")
                 model.clearDates(id)
                 try expect(model.task(id)?.dueDate == nil)
-                model.setEstimate(id, "6h")
+                model.setField(id, "Estimate", "6h")
                 try expectEqual(model.task(id)?.estimateHours, 6)
-                model.setEstimate(id, "1,5 h")
+                model.setField(id, "Estimate", "1,5 H")
                 try expectEqual(model.task(id)?.estimateHours, 1.5)
-                model.setEstimate(id, "lots")
+                model.setField(id, "Estimate", "lots")
                 try expectEqual(model.task(id)?.estimateHours, 1.5)
+                try expectEqual(model.errorMessage, "'Estimate' needs a number, got 'lots'")
+                model.errorMessage = nil
                 let before = AppModel.pick("2027-01-03", start: "2027-01-05", due: "2027-01-08", editingStart: false)
                 try expect(before.start == "2027-01-03" && before.due == "2027-01-03", "the due date never goes before the start")
                 let start = AppModel.pick("2027-01-03", start: nil, due: "2027-01-08", editingStart: true)
@@ -449,7 +465,7 @@ enum ModelTests {
 
         test("List columns hide, resize, reorder and name their sort") {
             try UITests.withModel { model, _ in
-                try expectEqual(model.listColumns.map(\.id), ["due", "estimate", "priority", "project", "field:Status"])
+                try expectEqual(model.listColumns.map(\.id), ["due", "project", "field:Status", "field:Priority", "field:Estimate"])
                 try expect(!model.shows("blockedBy") && !model.shows("completed"), "the read-only columns start hidden")
                 model.toggleColumn("blockedBy")
                 model.toggleColumn("created")
@@ -463,15 +479,12 @@ enum ModelTests {
                 linked.blocks = [4]
                 linked.dueDate = "2027-01-02"
                 linked.updatedAt = "u"
-                linked.priority = .high
                 try expectEqual(AppModel.builtInSortValue(linked, "blocking"), "000000000004")
                 try expectEqual(AppModel.builtInSortValue(linked, "due"), "2027-01-02")
                 try expectEqual(AppModel.builtInSortValue(linked, "updated"), "u")
                 try expectEqual(AppModel.builtInSortValue(linked, "created"), "000000000009")
-                try expect(AppModel.builtInSortValue(linked, "priority") != nil && AppModel.builtInSortValue(linked, "name") != nil)
+                try expect(AppModel.builtInSortValue(linked, "priority") == nil && AppModel.builtInSortValue(linked, "name") != nil)
                 linked.blocks = []
-                linked.priority = .none
-                try expect(AppModel.builtInSortValue(linked, "priority") == nil)
                 try expect(AppModel.builtInSortValue(linked, "blocking") == nil)
                 try expectEqual(Format.stamp("2027-01-06T10:00:00Z"), "06.01.2027")
                 try expectEqual(Format.stamp(nil), "")
@@ -484,15 +497,15 @@ enum ModelTests {
                 try expectEqual(LoadColumn.number(2.25), "2.3")
                 try expect(LoadColumn.numberColor(.over) == Theme.danger && LoadColumn.numberColor(.light) == Theme.ink)
                 model.toggleColumn("project")
-                model.toggleColumn("priority")
-                try expect(!model.listColumns.contains { $0.id == "priority" })
+                model.toggleColumn("field:Priority")
+                try expect(!model.listColumns.contains { $0.id == "field:Priority" })
                 model.resizeColumn("due", to: 10)
                 model.resizeColumn("name", to: 9000)
                 try expectEqual(model.listColumns.first?.width, 60)
                 try expectEqual(model.nameWidth, 600)
                 model.moveColumn("field:Status", before: "due")
                 try expectEqual(model.listColumns.first?.id, "field:Status")
-                try expectEqual(model.tableWidth, 600 + 140 + 60 + 100 + AppModel.addColumnWidth)
+                try expectEqual(model.tableWidth, 600 + 140 + 60 + 140 + AppModel.addColumnWidth)
                 try expectEqual(model.customField("field:Status")?.name, "Status")
                 try expect(model.customField("due") == nil)
                 try expect(!model.dropColumn(before: "due"))
@@ -501,12 +514,12 @@ enum ModelTests {
                 try expectEqual(model.listColumns.first?.id, "due")
                 model.moveColumn("name", before: "due")
                 try expectEqual(model.listColumns.first?.id, "due")
-                model.moveColumn("estimate", before: "name")
-                try expectEqual(model.listColumns.first?.id, "estimate")
-                model.setSort("estimate")
-                try expectEqual(model.sortArrow(forColumn: "estimate"), "↑")
-                model.setSort("estimate")
-                try expectEqual(model.sortArrow(forColumn: "estimate"), "↓")
+                model.moveColumn("field:Estimate", before: "name")
+                try expectEqual(model.listColumns.first?.id, "field:Estimate")
+                model.setSort("field:Estimate")
+                try expectEqual(model.sortArrow(forColumn: "field:Estimate"), "↑")
+                model.setSort("field:Estimate")
+                try expectEqual(model.sortArrow(forColumn: "field:Estimate"), "↓")
                 try expect(model.sortArrow(forColumn: "due") == nil)
                 Theme.resizeCursor(true)
                 Theme.resizeCursor(false)

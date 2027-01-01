@@ -321,8 +321,7 @@ struct GroupsButton: View {
         ClearablePill(active: grouped, clearHelp: "Stop grouping", clear: model.canClearGrouping ? { model.setGrouping(.none) } : nil) {
                 DropMenu(items: {
                     [.action("None", checked: !grouped) { model.setGrouping(.none) },
-                     .action("Project", checked: model.grouping == .project) { model.setGrouping(.project) },
-                     .action("Priority", checked: model.grouping == .priority) { model.setGrouping(.priority) }]
+                     .action("Project", checked: model.grouping == .project) { model.setGrouping(.project) }]
                         + (model.fields.isEmpty ? [] : [.divider])
                         + model.fields.map { field in
                             .action(field.name, checked: model.grouping == .field(field.name)) { model.setGrouping(.field(field.name)) }
