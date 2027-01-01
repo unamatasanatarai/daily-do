@@ -570,6 +570,15 @@ struct TextAreaField: NSViewRepresentable {
     }
 }
 
+extension NSView {
+    /// True when this view (or one inside it) is what a click at the event's point would reach. Tracking areas
+    /// follow the visible rect, which views drawn on top (the task panel over the list) do not clip.
+    func isTopmost(at event: NSEvent) -> Bool {
+        guard let content = window?.contentView else { return true }
+        return content.hitTest(event.locationInWindow)?.isDescendant(of: self) ?? false
+    }
+}
+
 /// Ends text editing when the user clicks outside the input being edited, so a click on empty space counts as
 /// leaving it (macOS keeps the focus there otherwise). Installed once for the whole app.
 enum FocusOut {

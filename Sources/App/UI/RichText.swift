@@ -559,7 +559,9 @@ final class RichTextView: NSTextView {
         view.autoresizingMask = [.width]
         view.textContainer?.widthTracksTextView = true
         view.importsGraphics = false
-        view.linkTextAttributes = [.foregroundColor: NSColor(Theme.accentInk), .cursor: NSCursor.pointingHand]
+        // Underlined, so what a click opens is plain to see.
+        view.linkTextAttributes = [.foregroundColor: NSColor(Theme.accentInk), .underlineStyle: NSUnderlineStyle.single.rawValue,
+                                   .cursor: NSCursor.pointingHand]
         let scroll = NSScrollView()
         scroll.documentView = view
         return scroll
@@ -713,15 +715,36 @@ final class RichTextView: NSTextView {
         selectedRange().length > 0 && RichStyle.all(storage, selectedRange(), have: flag)
     }
 
-    /// ⌘K: removes the selection's link, or links it to the copied address (or to itself, when it is one).
+    /// ⌘K: removes the selection's link, or links it to the copied address (or to itself, when it is one);
+    /// otherwise asks for the address under the selection.
     func toggleLink() {
         let range = selectedRange()
         guard range.length > 0 else { return NSSound.beep() }
         if RichStyle.hasLink(storage, range, madeOnly: true) {
             return setLink(nil, range)
         }
-        guard let target = linkTarget(range) else { return NSSound.beep() }
+        guard let target = linkTarget(range) else { return askLink(range) }
         setLink(target, range)
+    }
+
+    /// A small card under the selection with an address field; Return links, Esc or a click elsewhere cancels.
+    func askLink(_ range: NSRange) {
+        hideBar()
+        var panel: FloatingPanel?
+        let prompt = LinkPrompt { [weak self] text in
+            panel?.dismiss()
+            self?.linkTyped(text, range)
+        }
+        let selection = firstRect(forCharacterRange: range, actualRange: nil)
+        panel = FloatingPanel.presentCard(AnyView(prompt), NSPoint(x: selection.minX, y: selection.minY - 4), window) {}
+    }
+
+    /// Links the range to the typed address ("example.com" is taken as https), back in editing with it selected.
+    func linkTyped(_ text: String, _ range: NSRange) {
+        guard let url = Self.url(from: text) ?? Self.url(from: "https://" + text), NSMaxRange(range) <= storage.length else { return }
+        window?.makeFirstResponder(self)
+        setSelectedRange(range)
+        setLink(url, range)
     }
 
     /// The copied address, or the selected text when it is one.
@@ -967,6 +990,22 @@ struct FormatBarView: View {
         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surface))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
         .fixedSize()
+    }
+}
+
+/// The address field the link icon asks with.
+struct LinkPrompt: View {
+    let done: (String) -> Void
+    @State private var text = ""
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "link").font(.system(size: 12)).foregroundColor(Theme.inkSoft)
+            TextInput(placeholder: "Paste or type an address", text: $text, boxed: false, autofocus: true) { done(text) }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(width: 300)
     }
 }
 

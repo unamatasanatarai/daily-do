@@ -5,6 +5,30 @@ import SwiftUI
 /// checkboxes, the format bar and the comment view. Nothing opens on screen.
 enum RichTextTests {
     static func run(testRunner test: TestRunner) {
+        test("A row under the task panel is not pointed at; links in the editor are underlined") {
+            let row = NSView()
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: .borderless, backing: .buffered, defer: true)
+            window.contentView = NSHostingView(rootView: ZStack(alignment: .trailing) {
+                Probe(view: row)
+                Color.white.frame(width: 150)
+            }.frame(width: 400, height: 100))
+            window.contentView?.layoutSubtreeIfNeeded()
+            let move = { (x: CGFloat) in
+                NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: x, y: 50), modifierFlags: [], timestamp: 0,
+                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+            }
+            try expect(row.isTopmost(at: move(100)), "the row where nothing covers it")
+            try expect(!row.isTopmost(at: move(350)), "not where the panel covers it")
+            try expect(NSView().isTopmost(at: move(1)), "a view in no window")
+            let task = TaskRowView(frame: NSRect(x: 0, y: 0, width: 400, height: 36))
+            task.mouseMoved(with: move(10))
+            task.mouseEntered(with: move(10))
+            task.cursorUpdate(with: move(10))
+            try expect(task.hovered)
+            let links = (editor("").linkTextAttributes ?? [:])[.underlineStyle] as? Int
+            try expectEqual(links, NSUnderlineStyle.single.rawValue)
+        }
+
         test("Markdown lines read as lists, checkboxes, headings and quotes, numbered from 1 in each run") {
             try expect(Markdown.line("- a") == (.bullet, "a") && Markdown.line("* a").block == .bullet && Markdown.line("+ a").block == .bullet)
             try expect(Markdown.line("- [ ] a") == (.check, "a") && Markdown.line("- [x] a") == (.checked, "a") && Markdown.line("- [X] a").block == .checked)
@@ -176,6 +200,22 @@ enum RichTextTests {
             view.setSelectedRange(NSRange(location: 0, length: 0))
             view.paste(nil)
             try expectEqual(view.markdown, "- x[one](https://b.com) [two](https://b.com)*!*")
+            board.clearContents()
+            let asked = editor("word")
+            asked.pasteboard = board
+            var presented: AnyView?
+            let present = FloatingPanel.presentCard
+            FloatingPanel.presentCard = { card, _, _, _ in presented = card; return nil }
+            defer { FloatingPanel.presentCard = present }
+            asked.setSelectedRange(NSRange(location: 0, length: 4))
+            asked.toggleLink()
+            try expect(presented != nil, "no address copied: it asks for one")
+            try expect(render(LinkPrompt { _ in }, width: 320, height: 40) != nil)
+            asked.linkTyped("example.com/a", NSRange(location: 0, length: 4))
+            try expectEqual(asked.markdown, "[word](https://example.com/a)")
+            asked.linkTyped("not an address", NSRange(location: 0, length: 4))
+            asked.linkTyped("https://x.com", NSRange(location: 2, length: 9))
+            try expectEqual(asked.markdown, "[word](https://example.com/a)")
             let bare = editor("see https://c.com")
             bare.pasteboard = board
             bare.setSelectedRange(NSRange(location: 4, length: 13))
@@ -288,6 +328,13 @@ enum RichTextTests {
             coordinator.textDidChange(Notification(name: NSText.didChangeNotification, object: typed))
             try expectEqual(text, "\\- b")
         }
+    }
+
+    /// A plain AppKit view placed by SwiftUI, like a list row.
+    struct Probe: NSViewRepresentable {
+        let view: NSView
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ view: NSView, context: Context) {}
     }
 
     /// Markdown restyled as the editor shows it.

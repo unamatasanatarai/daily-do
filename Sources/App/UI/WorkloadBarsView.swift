@@ -221,7 +221,7 @@ final class BarLanesView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        point(at: convert(event.locationInWindow, from: nil))
+        point(at: isTopmost(at: event) ? convert(event.locationInWindow, from: nil) : nil)
     }
 
     override func mouseExited(with event: NSEvent) {

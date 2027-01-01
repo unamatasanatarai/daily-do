@@ -208,12 +208,13 @@ class TaskView: NSView, NSDraggingSource, NSViewToolTipOwner {
 
     /// The whole row shows the pointing hand: a click anywhere on it does something.
     override func cursorUpdate(with event: NSEvent) {
-        NSCursor.pointingHand.set()
+        if isTopmost(at: event) {
+            NSCursor.pointingHand.set()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
-        hover(true)
-        NSCursor.pointingHand.set()
+        hover(isTopmost(at: event))
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -222,13 +223,21 @@ class TaskView: NSView, NSDraggingSource, NSViewToolTipOwner {
         NSCursor.arrow.set()
     }
 
+    /// Under the task panel (the row runs on behind it) the row is not pointed at.
     override func mouseMoved(with event: NSEvent) {
-        point(at: convert(event.locationInWindow, from: nil))
+        let topmost = isTopmost(at: event)
+        if topmost != hovered {
+            hover(topmost)
+        }
+        point(at: topmost ? convert(event.locationInWindow, from: nil) : nil)
     }
 
     func hover(_ value: Bool) {
         hovered = value
         needsDisplay = true
+        if value {
+            NSCursor.pointingHand.set()
+        }
     }
 
     /// The circle turns green under the pointer.
