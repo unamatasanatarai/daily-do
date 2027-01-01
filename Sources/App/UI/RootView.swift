@@ -182,29 +182,72 @@ struct Toolbar: View {
     }
 }
 
-/// Every view as a tab, scrolling sideways when they take more than `maxWidth`, then "+" for a new one.
-/// A tab with unsaved edits has a dot; right-click renames or removes it.
+/// Every view as a tab with its kind's icon, as many as fit in `budget`; the rest are in "N more ˅". The view on
+/// screen always has a tab. Then "+" for a new view. A tab with unsaved changes has a dot; right-click renames,
+/// resets or removes it.
 struct ViewTabs: View {
     @EnvironmentObject var model: AppModel
-    @State private var contentWidth: CGFloat = 0
-    static let maxWidth: CGFloat = 480
+    /// Each tab's width, measured from hidden copies of every tab.
+    @State private var widths: [String: CGFloat] = [:]
+    static let budget = 480.0
+    /// Room kept for "N more ˅".
+    static let moreWidth = 84.0
 
     var body: some View {
-        HStack(spacing: 2) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(model.views) { ViewTab(view: $0) }
+        let current = model.views.firstIndex { $0.id == model.viewID } ?? 0
+        let shown = Self.shown(model.views.map { Double(widths[$0.id] ?? 90) }, current: current)
+        let hidden = model.views.indices.filter { !shown.contains($0) }.map { model.views[$0] }
+        HStack(spacing: 4) {
+            ForEach(shown.map { model.views[$0] }) { ViewTab(view: $0) }
+            if !hidden.isEmpty {
+                DropMenu(items: { hidden.map { view in .action(view.name) { model.viewID = view.id } } }) {
+                    HStack(spacing: 4) {
+                        Text("\(hidden.count) more")
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    }
                 }
-                .fixedSize()
-                .background(GeometryReader { proxy in Color.clear.preference(key: ViewTabsWidthKey.self, value: proxy.size.width) })
+                .buttonStyle(ToolbarButtonStyle())
+                .help(hidden.map(\.name).joined(separator: ", "))
             }
-            .frame(width: min(max(contentWidth, 1), Self.maxWidth))
-            .onPreferenceChange(ViewTabsWidthKey.self) { contentWidth = $0 }
             DropMenu(items: newViewItems) { Image(systemName: "plus") }
                 .buttonStyle(IconButtonStyle())
                 .help("New view")
         }
+        .background(measure)
         .fixedSize()
+    }
+
+    /// Hidden copies of every tab, for their widths.
+    var measure: some View {
+        HStack(spacing: 4) {
+            ForEach(model.views) { view in
+                Button(action: {}) { ViewTabLabel(view: view, edited: model.isEdited(view)) }
+                    .buttonStyle(ToolbarButtonStyle())
+                    .fixedSize()
+                    .background(GeometryReader { proxy in
+                        Color.clear.preference(key: ViewTabWidthsKey.self, value: [view.id: proxy.size.width])
+                    })
+            }
+        }
+        .fixedSize()
+        .hidden()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onPreferenceChange(ViewTabWidthsKey.self) { widths = $0 }
+    }
+
+    /// The tabs that fit, in order: the one on screen first, then the others from the left while they fit. All of
+    /// them when they fit without "N more".
+    static func shown(_ widths: [Double], current: Int, budget: Double = budget, more: Double = moreWidth, spacing: Double = 4) -> [Int] {
+        guard widths.reduce(0, { $0 + $1 + spacing }) > budget else { return Array(widths.indices) }
+        var room = budget - more - widths[current] - spacing
+        var picked = [current]
+        for index in widths.indices where index != current {
+            room -= widths[index] + spacing
+            guard room >= 0 else { break }
+            picked.append(index)
+        }
+        return picked.sorted()
     }
 
     func newViewItems() -> [MenuItem] {
@@ -212,11 +255,27 @@ struct ViewTabs: View {
     }
 }
 
-struct ViewTabsWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
+struct ViewTabWidthsKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
 
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// A tab's kind icon, its name (long ones cut with "…") and the unsaved-changes dot.
+struct ViewTabLabel: View {
+    let view: SavedView
+    let edited: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: view.kind.icon).font(.system(size: 10.5)).foregroundColor(Theme.inkSoft)
+            Text(SavedView.short(view.name)).lineLimit(1)
+            if edited {
+                Circle().fill(Theme.accent).frame(width: 6, height: 6)
+            }
+        }
     }
 }
 
@@ -226,16 +285,9 @@ struct ViewTab: View {
     @State private var confirmRemove = false
 
     var body: some View {
-        Button { model.viewID = view.id } label: {
-            HStack(spacing: 5) {
-                Text(view.name).lineLimit(1)
-                if model.isEdited(view) {
-                    Circle().fill(Theme.accent).frame(width: 6, height: 6)
-                }
-            }
-        }
+        Button { model.viewID = view.id } label: { ViewTabLabel(view: view, edited: model.isEdited(view)) }
         .buttonStyle(ToolbarButtonStyle(active: model.viewID == view.id))
-        .help(model.isEdited(view) ? "\(view.kind.rawValue) · unsaved changes" : view.kind.rawValue)
+        .help("\(view.name) · \(view.kind.rawValue)" + (model.isEdited(view) ? " · unsaved changes" : ""))
         .contextMenu {
             Button("Rename…") { model.namePrompt = .renameView(view) }
             Button("Reset to defaults") { model.resetView(view.id) }

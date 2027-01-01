@@ -647,6 +647,13 @@ enum ModelTests {
                 try expectEqual(NamePrompt.newView(.workload).title, "New workload view")
                 try expectEqual(NamePrompt.renameView(byDue).title, "Rename view")
                 try expectEqual(NamePrompt.saveViewAs(byDue).title, "Save as new view")
+                try expectEqual(SavedView.short("Sprint"), "Sprint")
+                try expectEqual(SavedView.short("gaflkjasfklhfadskljadsfkljahsdf adfsksf"), "gaflkjasfklhfadskljadsf…")
+                try expectEqual(ViewMode.allCases.map(\.icon), ["list.bullet", "rectangle.split.3x1", "chart.bar.xaxis"])
+                // All fit: every tab. Too many: the current one always, then others from the left while they fit.
+                try expectEqual(ViewTabs.shown([80, 80, 80], current: 2), [0, 1, 2])
+                try expectEqual(ViewTabs.shown([200, 100, 100, 100, 100], current: 4), [0, 4])
+                try expectEqual(ViewTabs.shown([300, 100, 100, 100], current: 0), [0])
             }
         }
     }

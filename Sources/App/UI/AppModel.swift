@@ -5,6 +5,11 @@ enum ViewMode: String, CaseIterable, Identifiable, Codable {
     case list = "List", board = "Board", workload = "Workload"
 
     var id: String { rawValue }
+
+    /// The tab's icon: rows, columns, bars.
+    var icon: String {
+        ["List": "list.bullet", "Board": "rectangle.split.3x1", "Workload": "chart.bar.xaxis"][rawValue] ?? "list.bullet"
+    }
 }
 
 /// One tab of the top row: a named List, Board or Workload with its own saved layouts.
@@ -15,6 +20,11 @@ struct SavedView: Codable, Equatable, Identifiable {
     var kind: ViewMode
 
     static let defaults = ViewMode.allCases.map { SavedView(id: $0.rawValue, name: $0.rawValue, kind: $0) }
+
+    /// A name short enough for a tab: at most 24 characters, else cut with "…".
+    static func short(_ name: String) -> String {
+        name.count > 24 ? name.prefix(23).trimmingCharacters(in: .whitespaces) + "…" : name
+    }
 }
 
 /// One board column, list section or workload group: the tasks with one option of the grouping.
