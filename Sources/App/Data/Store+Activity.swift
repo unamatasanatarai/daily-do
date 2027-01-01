@@ -118,6 +118,13 @@ extension Store {
         try db.run("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", [key, value])
     }
 
+    /// Removes every setting whose key starts with `prefix` and ends with `suffix`, matched exactly (no wildcards),
+    /// such as all the layouts of one view.
+    func deleteSettings(endingWith suffix: String, prefix: String) throws {
+        try db.run("DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1 AND substr(key, -length(?2)) = ?2",
+                   [prefix, suffix])
+    }
+
     /// The hours field as stored: its id, so a renamed field stays chosen; "" for none. Only a number field will do.
     private func hoursFieldID(_ name: String?) throws -> String {
         guard let name = name else { return "" }

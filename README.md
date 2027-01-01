@@ -56,7 +56,9 @@ as a tinted pill with its own ×.
 
 *Filter* (completed: hide / last 7 days / all; due dates; blocked only; field values), *Sort* (manual, start, due,
 created, modified, completed, name, project or any field; click again to reverse) and *Groups*
-are remembered per project and view. *Search* (press /) sits left of Filter: as you type, every view narrows to the tasks whose title contains it (case and accents ignored), and sections without a match step aside; Return keeps it, Esc or × clears it. Changes made by your AI assistant appear within a second.
+belong to the view, per project. A changed view gets a dot on its tab and *Discard*, *Save as new…* and *Save*
+buttons. Add as many Lists, Boards and Workloads as you like with "+" after the tabs; right-click a tab to rename or
+remove it (the last one of each kind stays). *Search* (press /) sits left of Filter: as you type, every view narrows to the tasks whose title contains it (case and accents ignored), and sections without a match step aside; Return keeps it, Esc or × clears it. Changes made by your AI assistant appear within a second.
 
 Single keys work while you are not typing, and each one can be changed (or removed) in **Settings › Shortcuts**.
 Keys that open an editor act on the selected task, in its panel. Custom fields have no shortcuts.
@@ -75,7 +77,7 @@ The fixed keys:
 | Shortcut | Action |
 |---|---|
 | ⌘N | New task at the top |
-| ⌘1 / ⌘2 / ⌘3 | List / Board / Workload |
+| ⌘1 … ⌘9 | The first nine views (at first List / Board / Workload) |
 | ↑ / ↓ | Select the previous or next task |
 | ⌥↑ / ⌥↓ | Move the selected task up or down (manual sort) |
 | ⌘Return | Complete the selected task |

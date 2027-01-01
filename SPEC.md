@@ -25,7 +25,7 @@ The app has List, Board and Workload views and a task panel, limited to what thi
 
 ### 1.2 Out of scope
 
-Overview, Timeline, Calendar and Dashboard tabs; assignees and the People field type; Reference, Lookup, Formula, ID, Timer, Time tracking and Rollup fields; AI-generated fields and field libraries; subtasks; attachments; rich-text toolbars; emoji, likes and @mentions; due times and recurring tasks; project status; favourites; saved views; Share; feedback buttons.
+Overview, Timeline, Calendar and Dashboard tabs; assignees and the People field type; Reference, Lookup, Formula, ID, Timer, Time tracking and Rollup fields; AI-generated fields and field libraries; subtasks; attachments; rich-text toolbars; emoji, likes and @mentions; due times and recurring tasks; project status; favourites; Share; feedback buttons.
 
 ### 1.3 Requirements
 
@@ -96,9 +96,12 @@ A key/value table holds:
 | `capacity_hours` | Hours of work per working day | 8 |
 | `working_days` | Weekday numbers, 1 = Sunday … 7 = Saturday | 2–6 (Monday to Friday) |
 | `days_off` | Dates with no capacity | none |
-| `view:<project or *>\|<view>` | The saved layout of one view in one project (JSON) | see below |
+| `views` | The views in the top row, in order: id, name and kind (List, Board or Workload) (JSON) | List, Board, Workload |
+| `view:<project or *>\|<view id>` | The saved layout of one view in one project (JSON) | see below |
 
 A saved layout holds: grouping (`none`, `project` or `field:<name>`, default `field:Status`), sort key and direction (default manual, ascending), completed filter (`hide`, `all`, `recent` = last 7 days; default `hide`), due filters, blocked-only, field filters, hidden columns, column widths and order, collapsed sections, workload colour-by (default project), count completed (default on) and workload zoom (default Days (large)).
+
+The three first views have the ids `List`, `Board` and `Workload`, so layouts saved before views could be added still load. A view shown in a project with no layout of its own uses the one saved for all projects (`*`), else the defaults. Removing a view deletes every layout saved for it.
 
 ### 2.7 Live updates
 
@@ -150,14 +153,15 @@ The app is one window with a single top row, the chosen view below it, and the t
 
 Left to right, 16 pt side padding and 8 pt vertical padding:
 
-1. **View tabs:** List, Board, Workload as a segmented choice. The active tab has a soft accent background. ⌘1–⌘3 switch.
+1. **View tabs:** every view by name, in order (at first List, Board, Workload). The active tab has a soft accent background; a tab with unsaved changes, in any project, has a 6 pt accent dot after its name. Past 480 pt the tabs scroll sideways. ⌘1–⌘9 open the first nine. Then a **+** (“New view”) with New List…, New Board…, New Workload…: each asks for a name and adds the view at the end with the default layout. **Right-click a tab:** Rename… (the name prompt) and Remove…, which asks first (“Remove ‹name›?” “The view and its saved layouts will be gone. Tasks are not affected.”); Remove is greyed out on the last view of its kind, so there is always at least one List, Board and Workload.
 2. A 1 × 20 pt divider.
 3. **Add task** button: adds a task at the top of the first section (⌘N). Sections are added with “+ Add section” at the end of the list or board (section 4.6).
 4. **Workload only:** ‹ Today › navigation and the zoom menu.
 5. **Search:** a text input up to 220 pt wide (narrower when the row is short of room, down to the magnifier alone) with a magnifier and the placeholder “Search” (section 4.8).
 6. **Filter, Sort, Group, Options** (Options only on Board and Workload; the List’s “+” column header does that job).
-7. A divider, then the **project switcher**: a 10 pt colour square (grey for all), the project name or “All projects” and ˅. Its menu lists “All projects”, then every project as “Name · open count”, with a ✓ on the current one.
-8. The **settings cog** (⌘,).
+7. **Only while the view has unsaved changes:** **Discard** (puts the layout back as last saved), **Save as new…** (asks for a name, “‹name› copy” at first; a new view of the same kind right after this one, with these changes, saved for this project and for all projects, is shown, and this view goes back to how it was saved) and **Save** (tinted; saves the changes into this view for the project shown).
+8. A divider, then the **project switcher**: a 10 pt colour square (grey for all), the project name or “All projects” and ˅. Its menu lists “All projects”, then every project as “Name · open count”, with a ✓ on the current one.
+9. The **settings cog** (⌘,).
 
 ### 3.3 Toolbar pills
 
@@ -180,7 +184,7 @@ The board always groups, so its Group pill has no ×. Choosing the same sort aga
 - Each single-select field: its options as chips with tick boxes.
 - Clear all.
 
-Each view remembers its own grouping, sort, filters, columns and collapsed sections, per project (section 2.6).
+Each view has its own grouping, sort, filters, columns, column widths, collapsed sections and workload options, per project (section 2.6). Any change to them is unsaved until Save or Save as new… (section 3.2); unsaved changes are kept per view and project while the app runs, so switching tabs or projects keeps them, and are lost on quit.
 
 ### 3.4 Settings
 
@@ -191,7 +195,7 @@ Opened by the cog or ⌘,. Drawn inside the window (520 × 520 pt) over a dimmed
 - **Capacity:** hours per working day (number field), “Hours come from” (a menu: None, then every number field; Estimate at first; stored by field id in the `hours_field` setting, so renaming the field keeps it, deleting it leaves None), working days (Mon–Sun toggles), days off (DD.MM.YYYY field, Add day off, a list with × each).
 - **Shortcuts:** every single-key shortcut (section 10.2), one row each: its name, its key as a key cap (click to record a new one) and × to remove it; Reset to defaults; then the fixed keys in small grey text. ? opens Settings on this tab.
 
-**Name prompt** (320 pt): one field and Cancel / Save, used for New project, Rename project, New section and Rename section.
+**Name prompt** (320 pt): one field and Cancel / Save, used for New project, Rename project, New section, Rename section, New ‹kind› view, Save as new view and Rename view. An empty name does nothing.
 
 **Delete task** confirmation: ““‹title›” and its comments will be gone. Completing it keeps it.” with Delete and Cancel.
 
@@ -202,7 +206,7 @@ Opened by the cog or ⌘,. Drawn inside the window (520 × 520 pt) over a dimmed
 | Daily Do! | About Daily Do!, Hide Daily Do! (⌘H), Hide Others (⌥⌘H), Show All, Quit Daily Do! (⌘Q) |
 | Edit | Undo (⌘Z), Redo (⇧⌘Z), Cut, Copy, Paste, Select All |
 | Task | New Task (⌘N), Reload (⌘R) |
-| View | List (⌘1), Board (⌘2), Workload (⌘3), Show Completed Tasks (⇧⌘H) |
+| View | Every view by name (⌘1–⌘9 for the first nine), Show Completed Tasks (⇧⌘H) |
 | Window | Open Window (⌘O), Close Window (⌘W), Minimize (⌘M) |
 
 **Quit needs ⌘Q twice within 2 seconds.** The first press shows a dark rounded notice, “Press ⌘Q again to quit” (210 × 38 pt, 13 pt semibold white), centred on the window; it fades in over 0.15 s and out over 0.25 s.
@@ -663,7 +667,7 @@ Keys on the selected task work only while no text is being edited; while Setting
 | Keys | Action |
 | --- | --- |
 | ⌘N | New task (at the top of the first section) |
-| ⌘1 / ⌘2 / ⌘3 | List / Board / Workload |
+| ⌘1 … ⌘9 | The first nine views (at first List / Board / Workload) |
 | ⇧⌘H | Show or hide completed tasks |
 | ⌘R | Reload from the database |
 | ⌘, | Settings |

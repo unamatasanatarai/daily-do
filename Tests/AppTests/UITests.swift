@@ -684,7 +684,7 @@ enum UITests {
                 try expectEqual(AppDelegate.makeEditMenu().items.count, 7)
                 let viewMenu = delegate.makeViewMenu()
                 try expectEqual(viewMenu.items.prefix(3).map(\.title), ["List", "Board", "Workload"])
-                delegate.showMode(viewMenu.items[2])
+                delegate.showView(viewMenu.items[2])
                 try expectEqual(model?.mode, .workload)
                 delegate.toggleCompleted(nil)
                 try expectEqual(model?.state.completed, "all")

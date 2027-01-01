@@ -541,6 +541,107 @@ enum ModelTests {
                 try expectEqual(model.stateKey, "view:Work|List")
             }
         }
+
+        test("Edits stay unsaved until Save; Discard puts the view back; the dot follows the edits") {
+            try UITests.withModel { model, _ in
+                let list = model.currentView
+                try expect(!model.hasUnsavedChanges && !model.isEdited(list))
+                model.setGrouping(.project)
+                try expect(model.hasUnsavedChanges && model.isEdited(list))
+                try expect(try model.store.setting(model.stateKey) == nil, "nothing written before Save")
+                model.mode = .board
+                try expect(!model.hasUnsavedChanges && model.isEdited(list), "the dot stays while another tab shows")
+                model.mode = .list
+                try expectEqual(model.state.grouping, "project")
+                model.discardChanges()
+                try expectEqual(model.state.grouping, "field:Status")
+                try expect(!model.isEdited(list))
+                model.setGrouping(.project)
+                model.setGrouping(.field("Status"))
+                try expect(!model.hasUnsavedChanges, "an edit back to the saved layout is none")
+                model.setGrouping(.project)
+                model.saveView()
+                try expect(!model.hasUnsavedChanges)
+                let reopened = AppModel(store: model.store, today: model.today)
+                try expectEqual(reopened.state.grouping, "project")
+                reopened.projectFilter = "Work"
+                try expectEqual(reopened.state.grouping, "project")
+
+                model.projectFilter = "Work"
+                model.setGrouping(.none)
+                model.renameProject("Work", to: "Job")
+                try expectEqual(model.stateKey, "view:Job|List")
+                try expectEqual(model.state.grouping, "none")
+                model.deleteProject("Job")
+                try expect(!model.isEdited(model.currentView), "a deleted project's edits go")
+
+                model.projectFilter = "Home"
+                model.setGrouping(.none)
+                model.projectFilter = nil
+                model.setGrouping(.none)
+                model.saveView()
+                model.projectFilter = "Home"
+                try expect(!model.hasUnsavedChanges && !model.isEdited(model.currentView), "an edit equal to the new saved layout is none")
+            }
+        }
+
+        test("Views: create, save as new, rename, remove, never the last of a kind, remembered") {
+            try UITests.withModel { model, _ in
+                try expectEqual(model.views, SavedView.defaults)
+                model.submit(.newView(.board), "Sprint")
+                try expectEqual(model.views.map(\.name), ["List", "Board", "Workload", "Sprint"])
+                try expectEqual(model.mode, .board)
+                try expectEqual(model.currentView.name, "Sprint")
+                try expectEqual(model.state, ViewState())
+                model.submit(.newView(.list), "  ")
+                try expectEqual(model.views.count, 4)
+
+                model.mode = .list
+                model.projectFilter = "Work"
+                model.setSort("due")
+                try expectEqual(NamePrompt.saveViewAs(model.currentView).initial, "List copy")
+                model.submit(.saveViewAs(model.currentView), "By due")
+                try expectEqual(model.views.map(\.name), ["List", "By due", "Board", "Workload", "Sprint"])
+                try expectEqual(model.currentView.name, "By due")
+                try expectEqual(model.state.sortKey, "due")
+                try expect(!model.hasUnsavedChanges)
+                try expect(!model.isEdited(model.views[0]), "the view it came from keeps its saved layout")
+                model.projectFilter = nil
+                try expectEqual(model.state.sortKey, "due")
+
+                let byDue = model.currentView
+                try expectEqual(NamePrompt.renameView(byDue).initial, "By due")
+                model.submit(.renameView(byDue), "Due soon")
+                try expectEqual(model.currentView.name, "Due soon")
+
+                let reopened = AppModel(store: model.store, today: model.today)
+                try expectEqual(reopened.views.map(\.name), ["List", "Due soon", "Board", "Workload", "Sprint"])
+                reopened.selectView(at: 1)
+                try expectEqual(reopened.state.sortKey, "due")
+                reopened.selectView(at: 99)
+                try expectEqual(reopened.currentView.name, "Due soon")
+
+                model.removeView(byDue.id)
+                try expectEqual(model.views.map(\.name), ["List", "Board", "Workload", "Sprint"])
+                try expectEqual(model.currentView.name, "List")
+                try expect(try model.store.setting("view:*|" + byDue.id) == nil && model.store.setting("view:Work|" + byDue.id) == nil)
+                try expect(!model.canRemove(model.views[0]) && !model.canRemove(model.views[2]) && model.canRemove(model.views[1]))
+                model.removeView(model.views[0].id)
+                try expectEqual(model.views.count, 4)
+                model.removeView("Board")
+                try expectEqual(model.views.map(\.name), ["List", "Workload", "Sprint"])
+                try expect(!model.canRemove(model.views[2]))
+
+                let restarted = AppModel(store: model.store, today: model.today)
+                try expectEqual(restarted.views.map(\.name), ["List", "Workload", "Sprint"])
+                restarted.mode = .board
+                try expectEqual(restarted.currentView.name, "Sprint")
+                try expectEqual(AppModel.complete([]).map(\.kind), ViewMode.allCases)
+                try expectEqual(NamePrompt.newView(.workload).title, "New workload view")
+                try expectEqual(NamePrompt.renameView(byDue).title, "Rename view")
+                try expectEqual(NamePrompt.saveViewAs(byDue).title, "Save as new view")
+            }
+        }
     }
 
     // MARK: - Dragging

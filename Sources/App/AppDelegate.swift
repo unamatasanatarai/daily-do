@@ -2,7 +2,7 @@ import Cocoa
 import os
 import SwiftUI
 
-public final class AppDelegate: NSObject, NSApplicationDelegate {
+public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let logger = Logger(subsystem: AppConfig.bundleIdentifier, category: "Application")
 
     private var statusBarController: StatusBarController?
@@ -158,14 +158,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
+    /// Every view (⌘1–⌘9 for the first nine), then Show Completed Tasks. Rebuilt each time it opens or a key is
+    /// looked up in it, so added, renamed and removed views show.
     func makeViewMenu() -> NSMenu {
         let menu = NSMenu(title: "View")
-        for (index, mode) in ViewMode.allCases.enumerated() {
-            menu.addItem(Self.menuItem(mode.rawValue, #selector(showMode(_:)), "\(index + 1)", target: self, tag: index))
+        menu.delegate = self
+        menuNeedsUpdate(menu)
+        return menu
+    }
+
+    public func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        for (index, view) in (model?.views ?? SavedView.defaults).enumerated() {
+            menu.addItem(Self.menuItem(view.name, #selector(showView(_:)), index < 9 ? "\(index + 1)" : "", target: self, tag: index))
         }
         menu.addItem(.separator())
         menu.addItem(Self.menuItem("Show Completed Tasks", #selector(toggleCompleted(_:)), "H", target: self))
-        return menu
     }
 
     @objc func newTask(_ sender: Any?) {
@@ -197,8 +205,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         model?.reload()
     }
 
-    @objc func showMode(_ sender: NSMenuItem) {
-        model?.mode = ViewMode.allCases[max(0, min(sender.tag, ViewMode.allCases.count - 1))]
+    @objc func showView(_ sender: NSMenuItem) {
+        // Not behind the name prompt: Save as new saves the view on screen when the name is given.
+        guard model?.modalOpen == false else { return }
+        model?.selectView(at: sender.tag)
     }
 
     @objc func toggleCompleted(_ sender: Any?) {

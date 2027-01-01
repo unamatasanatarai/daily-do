@@ -132,7 +132,7 @@ enum AgentTests {
         "workload": ["workload"], "projects": ["list_projects"], "fields": ["list_fields"], "settings": ["get_settings"],
         // Helpers and the app's own view state (column widths, sorting): nothing an agent needs.
         "record": [""], "requireTask": [""], "requireField": [""], "requireProject": [""], "field": [""],
-        "projectID": [""], "applyFieldDefaults": [""], "setting": [""], "setSetting": [""]
+        "projectID": [""], "applyFieldDefaults": [""], "setting": [""], "setSetting": [""], "deleteSettings": [""]
     ]
 
     /// The names of Store's non-private instance methods, read from its source files.

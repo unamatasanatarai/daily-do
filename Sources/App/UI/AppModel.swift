@@ -1,10 +1,20 @@
 import AppKit
 import Combine
 
-enum ViewMode: String, CaseIterable, Identifiable {
+enum ViewMode: String, CaseIterable, Identifiable, Codable {
     case list = "List", board = "Board", workload = "Workload"
 
     var id: String { rawValue }
+}
+
+/// One tab of the top row: a named List, Board or Workload with its own saved layouts.
+/// The three first ones have their kind's name as id, so layouts saved before views could be added still load.
+struct SavedView: Codable, Equatable, Identifiable {
+    var id: String
+    var name: String
+    var kind: ViewMode
+
+    static let defaults = ViewMode.allCases.map { SavedView(id: $0.rawValue, name: $0.rawValue, kind: $0) }
 }
 
 /// One board column, list section or workload group: the tasks with one option of the grouping.
@@ -77,16 +87,24 @@ final class AppModel: ObservableObject {
     @Published private(set) var fields: [CustomField] = []
     @Published private(set) var projects: [ProjectSummary] = []
     @Published private(set) var settings = WorkSettings()
-    @Published var mode = ViewMode.list {
+    /// The tabs of the top row, in order. Saved in the `views` setting.
+    @Published var views = SavedView.defaults
+    /// The tab being shown.
+    @Published var viewID = ViewMode.list.rawValue {
         didSet { loadState() }
     }
     /// The header's project; nil shows every task.
     @Published var projectFilter: String? {
         didSet { loadState() }
     }
+    /// The layout on screen. A change is kept as an unsaved edit (see `drafts`) until Save, Save as new or Discard.
     @Published var state = ViewState() {
-        didSet { saveState() }
+        didSet { keepDraft() }
     }
+    /// The layout as last saved for the view and project on screen; `state` differs from it while there are edits.
+    @Published private(set) var savedState = ViewState()
+    /// Unsaved edits by layout key, kept while the app runs so switching tabs or projects does not lose them.
+    var drafts: [String: ViewState] = [:]
     /// The open task. Kept in its own object: a click then redraws only the panel and the rows, cards or bars
     /// whose "selected" changed, not every view that watches the model (a click used to lay out the whole list).
     let selection = Selection()
@@ -155,6 +173,7 @@ final class AppModel: ObservableObject {
         self.today = today
         workloadStart = Self.workloadAnchor(today)
         reload()
+        loadViews()
         loadState()
         loadShortcuts()
     }
@@ -216,19 +235,36 @@ final class AppModel: ObservableObject {
     // MARK: - Saved view layouts
 
     var stateKey: String {
-        "view:\(projectFilter ?? "*")|\(mode.rawValue)"
+        Self.stateKey(project: projectFilter, view: viewID)
     }
 
+    static func stateKey(project: String?, view: String) -> String {
+        "view:\(project ?? "*")|\(view)"
+    }
+
+    /// The saved layout of the view in this project, else the one saved for all projects, else the defaults; then
+    /// any unsaved edits on top.
     func loadState() {
         loadingState = true
         defer { loadingState = false }
-        let saved = (try? store.setting(stateKey)).flatMap { $0 }.flatMap { try? JSONDecoder().decode(ViewState.self, from: Data($0.utf8)) }
-        state = (saved ?? ViewState()).upgraded()
+        savedState = (savedLayout(stateKey) ?? savedLayout(Self.stateKey(project: nil, view: viewID)) ?? ViewState()).upgraded()
+        drafts[stateKey] = drafts[stateKey] == savedState ? nil : drafts[stateKey]
+        state = drafts[stateKey] ?? savedState
     }
 
-    func saveState() {
-        guard !loadingState, let data = try? JSONEncoder().encode(state) else { return }
-        attempt { try store.setSetting(stateKey, String(decoding: data, as: UTF8.self)) }
+    func savedLayout(_ key: String) -> ViewState? {
+        (try? store.setting(key)).flatMap { $0 }.flatMap { try? JSONDecoder().decode(ViewState.self, from: Data($0.utf8)) }
+    }
+
+    /// Remembers an edit as unsaved; an edit that puts the layout back as saved is no longer one.
+    func keepDraft() {
+        guard !loadingState else { return }
+        drafts[stateKey] = state == savedState ? nil : state
+    }
+
+    func writeLayout(_ layout: ViewState, _ key: String) {
+        guard let data = try? JSONEncoder().encode(layout) else { return }
+        attempt { try store.setSetting(key, String(decoding: data, as: UTF8.self)) }
         lastVersion = (try? store.db.dataVersion()) ?? lastVersion
     }
 
@@ -421,6 +457,7 @@ final class AppModel: ObservableObject {
     func renameProject(_ name: String, to newName: String) {
         change {
             try store.renameProject(name, to: newName)
+            moveDrafts(of: name, to: newName.trimmingCharacters(in: .whitespaces))
             projectFilter = projectFilter == name ? newName.trimmingCharacters(in: .whitespaces) : projectFilter
         }
     }
@@ -432,6 +469,7 @@ final class AppModel: ObservableObject {
     func deleteProject(_ name: String) {
         change {
             try store.deleteProject(name)
+            moveDrafts(of: name, to: nil)
             projectFilter = projectFilter == name ? nil : projectFilter
         }
     }
@@ -500,6 +538,7 @@ struct FieldSheetRequest: Identifiable, Equatable {
 /// A one-line question for a name.
 enum NamePrompt: Identifiable, Equatable {
     case newProject, renameProject(String), newSection, renameSection(BoardColumn)
+    case newView(ViewMode), saveViewAs(SavedView), renameView(SavedView)
 
     var id: String {
         title + initial
@@ -511,6 +550,16 @@ enum NamePrompt: Identifiable, Equatable {
         case .renameProject: return "Rename project"
         case .newSection: return "New section"
         case .renameSection: return "Rename section"
+        default: return viewTitle
+        }
+    }
+
+    var viewTitle: String {
+        switch self {
+        case .newView(let kind): return "New \(kind.rawValue.lowercased()) view"
+        case .saveViewAs: return "Save as new view"
+        case .renameView: return "Rename view"
+        default: return ""
         }
     }
 
@@ -518,6 +567,15 @@ enum NamePrompt: Identifiable, Equatable {
         switch self {
         case .renameProject(let name): return name
         case .renameSection(let column): return column.title
+        default: return viewInitial
+        }
+    }
+
+    var viewInitial: String {
+        switch self {
+        case .newView(let kind): return kind.rawValue
+        case .saveViewAs(let view): return "\(view.name) copy"
+        case .renameView(let view): return view.name
         default: return ""
         }
     }
@@ -531,6 +589,16 @@ extension AppModel {
         case .renameProject(let name): renameProject(name, to: text)
         case .newSection: addSection(text)
         case .renameSection(let column): renameSection(column, to: text)
+        default: submitView(prompt, text)
+        }
+    }
+
+    func submitView(_ prompt: NamePrompt, _ text: String) {
+        switch prompt {
+        case .newView(let kind): createView(kind, name: text)
+        case .saveViewAs: saveViewAsNew(text)
+        case .renameView(let view): renameView(view.id, to: text)
+        default: break
         }
     }
 }

@@ -125,8 +125,7 @@ struct ProjectHeader: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            SegmentedChoice(options: ViewMode.allCases.map { ($0, $0.rawValue) }, selection: $model.mode)
-                .fixedSize()
+            ViewTabs()
             Rectangle().fill(Theme.border).frame(width: 1, height: 20).padding(.horizontal, 4)
             Toolbar()
             Rectangle().fill(Theme.border).frame(width: 1, height: 20).padding(.horizontal, 4)
@@ -176,7 +175,100 @@ struct Toolbar: View {
             if model.mode != .list {
                 OptionsButton()
             }
+            if model.hasUnsavedChanges {
+                SaveViewButtons()
+            }
         }
+    }
+}
+
+/// Every view as a tab, scrolling sideways when they take more than `maxWidth`, then "+" for a new one.
+/// A tab with unsaved edits has a dot; right-click renames or removes it.
+struct ViewTabs: View {
+    @EnvironmentObject var model: AppModel
+    @State private var contentWidth: CGFloat = 0
+    static let maxWidth: CGFloat = 480
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(model.views) { ViewTab(view: $0) }
+                }
+                .fixedSize()
+                .background(GeometryReader { proxy in Color.clear.preference(key: ViewTabsWidthKey.self, value: proxy.size.width) })
+            }
+            .frame(width: min(max(contentWidth, 1), Self.maxWidth))
+            .onPreferenceChange(ViewTabsWidthKey.self) { contentWidth = $0 }
+            DropMenu(items: newViewItems) { Image(systemName: "plus") }
+                .buttonStyle(IconButtonStyle())
+                .help("New view")
+        }
+        .fixedSize()
+    }
+
+    func newViewItems() -> [MenuItem] {
+        ViewMode.allCases.map { kind in .action("New \(kind.rawValue)…") { model.namePrompt = .newView(kind) } }
+    }
+}
+
+struct ViewTabsWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+struct ViewTab: View {
+    @EnvironmentObject var model: AppModel
+    let view: SavedView
+    @State private var confirmRemove = false
+
+    var body: some View {
+        Button { model.viewID = view.id } label: {
+            HStack(spacing: 5) {
+                Text(view.name).lineLimit(1)
+                if model.isEdited(view) {
+                    Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                }
+            }
+        }
+        .buttonStyle(ToolbarButtonStyle(active: model.viewID == view.id))
+        .help(model.isEdited(view) ? "\(view.kind.rawValue) · unsaved changes" : view.kind.rawValue)
+        .contextMenu {
+            Button("Rename…") { model.namePrompt = .renameView(view) }
+            Button("Remove…") { confirmRemove = true }
+                .disabled(!model.canRemove(view))
+        }
+        .alert("Remove \(view.name)?", isPresented: $confirmRemove) {
+            Button("Remove", role: .destructive) { model.removeView(view.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The view and its saved layouts will be gone. Tasks are not affected.")
+        }
+    }
+}
+
+/// Shown while the view on screen has unsaved edits: put them back, keep them in a new view, or save them here.
+struct SaveViewButtons: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: model.discardChanges) { ToolLabel(title: "Discard", icon: "arrow.uturn.backward") }
+                .buttonStyle(ToolbarButtonStyle())
+                .help("Put the view back as it was saved")
+            Button { model.namePrompt = .saveViewAs(model.currentView) } label: {
+                ToolLabel(title: "Save as new…", icon: "plus.square.on.square")
+            }
+            .buttonStyle(ToolbarButtonStyle())
+            .help("Keep these changes in a new view")
+            Button(action: model.saveView) { ToolLabel(title: "Save", icon: "checkmark") }
+                .buttonStyle(ToolbarButtonStyle(active: true))
+                .help("Save these changes in \(model.currentView.name)")
+        }
+        .fixedSize()
     }
 }
 
