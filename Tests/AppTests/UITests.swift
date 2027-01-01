@@ -60,7 +60,7 @@ enum UITests {
             let menu = MenuState(items)
             menu.close = { closed += 1 }
             try expectEqual(items.map(\.choosable), [false, true, false, false, true])
-            try expect(menu.handle(keyCode: 125) && menu.highlighted == 1, "↓ goes to the first entry that can be chosen")
+            try expect(menu.handle(keyCode: 125) && menu.highlighted == 1 && menu.followed == 1, "↓ goes to the first entry that can be chosen")
             try expect(menu.handle(keyCode: 125) && menu.highlighted == 4, "and skips the divider and the greyed-out entry")
             try expect(menu.handle(keyCode: 125) && menu.highlighted == 1, "round the end")
             try expect(menu.handle(keyCode: 126) && menu.highlighted == 4)
@@ -86,8 +86,55 @@ enum UITests {
             panel.sendEvent(key(125, .keyUp))
             MenuPanel.shown = panel
             panel.resignKey()
+            panel.closeUnlessChildIsKey()
             try expect(MenuPanel.shown == nil)
+            try expect(FloatingPanel.justClosed(at: NSPoint(x: 100, y: 500)), "a second click on the same button closes it")
+            try expect(!FloatingPanel.justClosed(at: NSPoint(x: 100, y: 500), now: ProcessInfo.processInfo.systemUptime + 1))
+            try expect(!FloatingPanel.justClosed(at: NSPoint(x: 1, y: 1)))
             panel.dismiss()
+
+            // A menu taller than the room scrolls; Esc closes any panel; a popover card follows its content's size.
+            let long = (0..<60).map { index in MenuItem.action("Project \(index)", icon: .color(index)) {} }
+            let tall = MenuPanel.make(long, at: NSPoint(x: 0, y: 400), owner: nil, screen: NSRect(x: 0, y: 0, width: 800, height: 600))
+            try expect(tall.frame.height <= 392 && tall.frame.minY >= 0, "no taller than the room below or above the point")
+            try expectEqual(FloatingPanel.maxHeight(at: NSPoint(x: 0, y: 400), in: NSRect(x: 0, y: 0, width: 800, height: 600)), 392)
+            try expect(FloatingPanel.maxHeight(at: .zero, in: nil) > 10_000)
+            try expect(render(MenuList(state: MenuState(long), scrollSize: CGSize(width: 200, height: 120)), width: 220, height: 140) != nil)
+            var cardClosed = false
+            let card = FloatingPanel.makeCard(AnyView(Text("Card").padding(14)), at: NSPoint(x: 50, y: 300), owner: nil,
+                                              screen: NSRect(x: 0, y: 0, width: 800, height: 600)) { cardClosed = true }
+            try expect(card.frame.maxY == 300 && card.frame.width > 20)
+            card.fit(CGSize(width: 240, height: 100))
+            try expect(card.frame.maxY == 300 && card.frame.height == 100 && card.frame.width == 240, "it grows down from its top edge")
+            card.fit(.zero)
+            try expectEqual(card.frame.height, 100)
+            card.watch()
+            try expect(card.isOwn(card) && !card.isOwn(nil))
+            let child = MenuPanel([])
+            child.owner = card
+            try expect(card.isOwn(child), "a drop-down opened from the popover is its own")
+            card.scrolled(in: child)
+            try expect(!cardClosed, "scrolling its own drop-down keeps it open")
+            card.sendEvent(key(53, .keyDown))
+            try expect(cardClosed, "Esc closes it and says so")
+            try expect(!FloatingPanel.justClosed(at: NSPoint(x: 50, y: 300)), "a close by Esc or a choice does not block reopening")
+            // A click elsewhere closes a child menu and the popover it came from.
+            var parentClosed = false
+            let parent = FloatingPanel.makeCard(AnyView(Text("P")), at: NSPoint(x: 10, y: 300), owner: nil, screen: nil) { parentClosed = true }
+            let menuChild = MenuPanel.make([], at: NSPoint(x: 20, y: 280), owner: parent, screen: nil)
+            menuChild.closeUnlessChildIsKey()
+            try expect(parentClosed && FloatingPanel.justClosed(at: NSPoint(x: 10, y: 300)))
+            var scrolledAway = false
+            let other = FloatingPanel.makeCard(AnyView(Text("S")), at: .zero, owner: nil, screen: nil) { scrolledAway = true }
+            other.scrolled(in: nil)
+            try expect(scrolledAway, "a scroll anywhere else closes it")
+            try expect(render(PopoverCard(content: Text("x").padding(10)), width: 80, height: 40) != nil)
+            let tallCard = FloatingPanel.makeCard(AnyView(Color.red.frame(width: 100, height: 900)), at: NSPoint(x: 0, y: 300), owner: nil,
+                                                  screen: NSRect(x: 0, y: 0, width: 800, height: 600)) {}
+            try expect(tallCard.frame.height <= 292 && tallCard.frame.minY >= 0, "a popover taller than the room scrolls")
+            try expectEqual(PanelPopover<EmptyView>.target(CGRect(x: 100, y: 50, width: 400, height: 36), anchor: CGRect(x: 20, y: 4, width: 80, height: 28)),
+                            CGRect(x: 120, y: 54, width: 80, height: 28))
+            try expectEqual(PanelPopover<EmptyView>.target(CGRect(x: 1, y: 2, width: 3, height: 4), anchor: nil), CGRect(x: 1, y: 2, width: 3, height: 4))
             try expectEqual(MenuPanel.frame(NSSize(width: 200, height: 100), at: NSPoint(x: 750, y: 50), in: NSRect(x: 0, y: 0, width: 800, height: 600)),
                             NSRect(x: 600, y: 50, width: 200, height: 100))
             try expectEqual(MenuPanel.frame(NSSize(width: 200, height: 100), at: NSPoint(x: 10, y: 50), in: nil), NSRect(x: 10, y: -50, width: 200, height: 100))
@@ -771,6 +818,11 @@ enum UITests {
                 try expectEqual(model?.mode, .workload)
                 delegate.toggleCompleted(nil)
                 try expectEqual(model?.state.completed, "all")
+                model?.pendingDeleteID = model?.tasks.first?.id ?? 1
+                delegate.newTask(nil)
+                delegate.openSettings(nil)
+                try expect(model?.draft == nil && model?.settingsOpen == false, "⌘N and ⌘, wait behind a question")
+                model?.cancelConfirmation()
                 delegate.newTask(nil)
                 try expectEqual(model?.draft?.atTop, true)
                 delegate.reloadTasks(nil)

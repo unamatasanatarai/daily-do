@@ -392,7 +392,7 @@ struct FilterButton: View {
                 ToolLabel(title: count > 0 ? "Filter: \(count)" : "Filter", icon: "line.3.horizontal.decrease")
             }
             .help("Filter")
-            .popover(isPresented: $open, arrowEdge: .bottom) { FilterPopover().environmentObject(model) }
+            .panelPopover(isPresented: $open) { FilterPopover() }
         }
     }
 }
@@ -480,7 +480,7 @@ struct OptionsButton: View {
             .buttonStyle(ToolbarButtonStyle())
             .fixedSize()
             .help("Options")
-            .popover(isPresented: $open, arrowEdge: .bottom) { OptionsPopover().environmentObject(model) }
+            .panelPopover(isPresented: $open) { OptionsPopover() }
     }
 }
 

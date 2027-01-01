@@ -47,7 +47,7 @@ struct SelectCell: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ClickableButtonStyle())
-        .popover(isPresented: $open, arrowEdge: .bottom) {
+        .panelPopover(isPresented: $open) {
             SelectFieldPopover(task: task, field: field) { open = false }
         }
     }
@@ -163,7 +163,7 @@ struct DueCell: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ClickableButtonStyle())
-        .popover(isPresented: $open, arrowEdge: .bottom) {
+        .panelPopover(isPresented: $open) {
             DatePopover(task: task)
         }
         .onChange(of: openRequest) { if $0 > 0 { open = true } }
@@ -422,7 +422,7 @@ struct DateValueCell: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ClickableButtonStyle())
-        .popover(isPresented: $open, arrowEdge: .bottom) {
+        .panelPopover(isPresented: $open) {
             DateFieldPopover(task: task, field: field) { open = false }
         }
     }

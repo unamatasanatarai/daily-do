@@ -268,11 +268,10 @@ struct DependencyRow: View {
             }
             .buttonStyle(OutlineButtonStyle())
             .help("Change the task")
-            .popover(isPresented: $picking, arrowEdge: .bottom) {
+            .panelPopover(isPresented: $picking) {
                 DependencyPicker(task: task, blockedBy: dependency.blockedBy, replacing: dependency, open: open) { chosen in
                     change(to: Dependency(other: chosen, blockedBy: dependency.blockedBy))
                 }
-                .environmentObject(model)
             }
             IconButton(symbol: "xmark", help: "Remove dependency") { change(to: nil) }
         }

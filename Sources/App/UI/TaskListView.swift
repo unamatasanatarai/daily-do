@@ -128,8 +128,8 @@ struct ColumnPicker: View {
         .buttonStyle(IconButtonStyle())
         .help("Show or hide columns")
         .frame(width: AppModel.addColumnWidth - 1)
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            ColumnToggles(title: "Show columns").environmentObject(model).padding(14).frame(width: 240, alignment: .leading)
+        .panelPopover(isPresented: $open) {
+            ColumnToggles(title: "Show columns").padding(14).frame(width: 240, alignment: .leading)
         }
     }
 }
@@ -325,8 +325,8 @@ struct ListRow: View {
                   editing: editing.flatMap { $0.typed ? $0.rect : nil }) { editing = $0 }
             .frame(height: 36)
             .overlay(textEditor, alignment: .topLeading)
-            .popover(isPresented: Binding(get: { editing.map { !$0.typed } ?? false }, set: { if !$0 { editing = nil } }),
-                     attachmentAnchor: .rect(.rect(editing?.rect ?? .zero)), arrowEdge: .bottom) {
+            .panelPopover(isPresented: Binding(get: { editing.map { !$0.typed } ?? false }, set: { if !$0 { editing = nil } }),
+                          anchor: editing?.rect) {
                 editing.map { RowPopover(task: task, kind: $0.kind) { editing = nil } }
             }
     }

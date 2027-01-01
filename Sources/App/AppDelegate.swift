@@ -176,7 +176,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         menu.addItem(Self.menuItem("Show Completed Tasks", #selector(toggleCompleted(_:)), "H", target: self))
     }
 
+    /// Not behind a delete question: it waits for an answer first.
     @objc func newTask(_ sender: Any?) {
+        guard model?.shownConfirmation == nil else { return }
         model?.startDraft(in: nil, atTop: true)
     }
 
@@ -198,6 +200,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     }
 
     @objc func openSettings(_ sender: Any?) {
+        guard model?.shownConfirmation == nil else { return }
         model?.settingsOpen = true
     }
 

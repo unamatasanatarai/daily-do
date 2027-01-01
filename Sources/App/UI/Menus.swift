@@ -53,6 +53,9 @@ enum MenuItem {
 final class MenuState: ObservableObject {
     let items: [MenuItem]
     @Published var highlighted: Int?
+    /// The entry the arrow keys moved to, which a scrolling menu brings into view (the pointer's does not, or the
+    /// menu would creep under it).
+    @Published var followed: Int?
     /// Closes the menu; set by the panel showing it.
     var close: () -> Void = {}
 
@@ -63,6 +66,7 @@ final class MenuState: ObservableObject {
     /// Moves the highlight to the next (1) or previous (-1) entry that can be chosen, round the ends.
     func move(_ step: Int) {
         highlighted = Self.next(from: highlighted, by: step, in: items.map(\.choosable))
+        followed = highlighted
     }
 
     static func next(from start: Int?, by step: Int, in choosable: [Bool]) -> Int? {
@@ -105,17 +109,34 @@ final class MenuState: ObservableObject {
 /// The menu as drawn: a white card with a hairline border, rows of icon, title and tick, headers and dividers.
 struct MenuList: View {
     @ObservedObject var state: MenuState
+    /// Set when the menu is taller than the room on screen: the entries scroll in this size, and the arrow keys
+    /// bring the highlighted one into view.
+    var scrollSize: CGSize?
 
     var body: some View {
+        Group {
+            if let size = scrollSize {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) { entries }
+                        .frame(width: size.width, height: size.height)
+                        .onChange(of: state.followed) { index in index.map { proxy.scrollTo($0) } }
+                }
+            } else {
+                entries.fixedSize()
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .font(.system(size: 13))
+    }
+
+    var entries: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(state.items.indices, id: \.self, content: entry)
+            ForEach(state.items.indices, id: \.self) { entry($0).id($0) }
         }
         .padding(5)
         .frame(minWidth: 180, alignment: .leading)
-        .fixedSize()
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
-        .font(.system(size: 13))
     }
 
     @ViewBuilder
@@ -184,35 +205,39 @@ struct MenuIconView: View {
     }
 }
 
-/// A borderless floating panel holding one menu. It takes the keys while open (so the arrows, Return and Esc
-/// work) and closes when it loses them: a click anywhere else, another app, or a choice.
-final class MenuPanel: NSPanel {
-    let entries: MenuState
-    /// The window the menu was opened from; it gets the keys back when the menu closes.
+/// A borderless floating panel of the app's own: menus and popovers. It takes the keys while open and closes on
+/// Esc, a click anywhere else, another app, or the window it belongs to moving, resizing or scrolling. A menu
+/// opened from inside it (a popover's drop-down) keeps it open.
+class FloatingPanel: NSPanel {
+    /// The window it was opened from; it gets the keys back when the panel closes.
     weak var owner: NSWindow?
+    /// Where it was opened (screen): a second click on the same button closes it instead of opening it again.
+    var anchor = NSPoint.zero
+    /// Told when the panel closes, however that happens.
+    var onClose: () -> Void = {}
     private var closed = false
-    /// The menu on screen; opening another closes it.
-    static var shown: MenuPanel?
+    private var watchers: [Any] = []
+    /// The panel on screen (a menu opened from a popover is shown while the popover stays).
+    static var shown: FloatingPanel?
+    /// Where and when the last panel closed.
+    static var lastClose: (point: NSPoint, time: TimeInterval)?
 
-    init(_ items: [MenuItem]) {
-        entries = MenuState(items)
+    init(_ content: NSView) {
         super.init(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
         level = .popUpMenu
         appearance = NSAppearance(named: .aqua)
-        let host = NSHostingView(rootView: MenuList(state: entries))
-        host.setFrameSize(host.fittingSize)
-        contentView = host
-        entries.close = { [weak self] in self?.dismiss() }
+        content.setFrameSize(content.fittingSize)
+        contentView = content
     }
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
     override func sendEvent(_ event: NSEvent) {
-        if Self.plainKey(event), entries.handle(keyCode: event.keyCode) { return }
+        if Self.plainKey(event), event.keyCode == 53 { return dismiss() }
         super.sendEvent(event)
     }
 
@@ -221,30 +246,54 @@ final class MenuPanel: NSPanel {
         event.type == .keyDown && event.modifierFlags.intersection([.command, .option, .control]).isEmpty
     }
 
+    /// Checked once the new key window is known: a panel opened from this one keeps it open.
     override func resignKey() {
         super.resignKey()
-        dismiss()
+        DispatchQueue.main.async { [weak self] in self?.closeUnlessChildIsKey() }
     }
 
-    func dismiss() {
+    /// Lost the keys to a click elsewhere: closes, unless the new key window is this one or a panel opened from
+    /// it, and the popover it was opened from closes too unless the click went back to it. The clicked window
+    /// keeps the keys; the close is remembered, so a click on this panel's own button does not reopen it.
+    func closeUnlessChildIsKey() {
+        let key = NSApp.keyWindow
+        guard !closed, key !== self, (key as? FloatingPanel)?.owner !== self else { return }
+        Self.lastClose = (anchor, ProcessInfo.processInfo.systemUptime)
+        dismiss(returnKeys: false)
+        (owner as? FloatingPanel)?.closeUnlessChildIsKey()
+    }
+
+    /// `returnKeys`: the window it came from takes the keys back (after a choice, Esc or the window moving).
+    func dismiss(returnKeys: Bool = true) {
         guard !closed else { return }
         closed = true
         if Self.shown === self { Self.shown = nil }
+        watchers.forEach { watcher in
+            if let monitor = watcher as? EventMonitor {
+                NSEvent.removeMonitor(monitor.token)
+            } else {
+                NotificationCenter.default.removeObserver(watcher)
+            }
+        }
+        watchers = []
         orderOut(nil)
-        // A popover the menu came from may have closed with the click; then the main window takes the keys.
-        Self.keyWindowAfter(owner)?.makeKey()
+        if returnKeys {
+            // A popover the panel came from may have closed meanwhile; then the main window takes the keys.
+            Self.keyWindowAfter(owner)?.makeKey()
+        }
+        let closing = onClose
+        onClose = {}
+        closing()
     }
 
     static func keyWindowAfter(_ owner: NSWindow?) -> NSWindow? {
         owner?.isVisible == true ? owner : NSApp.mainWindow
     }
 
-    /// A panel for the items with its top-left corner at `point` (screen), moved to stay on `screen`.
-    static func make(_ items: [MenuItem], at point: NSPoint, owner: NSWindow?, screen: NSRect?) -> MenuPanel {
-        let panel = MenuPanel(items)
-        panel.owner = owner
-        panel.setFrame(frame(panel.contentView?.frame.size ?? .zero, at: point, in: screen), display: false)
-        return panel
+    /// True when a panel opened at `point` closed just now: the click that closed it was on its own button.
+    static func justClosed(at point: NSPoint, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard let last = lastClose else { return false }
+        return last.point == point && now - last.time < 0.4
     }
 
     /// Below the point, inside the screen's visible area; above the point when there is no room below.
@@ -256,18 +305,95 @@ final class MenuPanel: NSPanel {
         return NSRect(x: x, y: y, width: size.width, height: size.height)
     }
 
-    /// Brings the app forward first (a right-click can reach it in the background), so the menu gets the keys
+    /// The tallest a panel at `point` can be: the larger room below or above it on the screen, less a margin.
+    static func maxHeight(at point: NSPoint, in screen: NSRect?) -> CGFloat {
+        screen.map { max(point.y - $0.minY, $0.maxY - point.y) - 8 } ?? .greatestFiniteMagnitude
+    }
+
+    /// Puts the panel at `point` for the owner's screen.
+    func place(at point: NSPoint, owner: NSWindow?, screen: NSRect?) {
+        self.owner = owner
+        anchor = point
+        setFrame(Self.frame(contentView?.frame.size ?? .zero, at: point, in: screen), display: false)
+    }
+
+    /// A new size from the content (a popover that grew), keeping the top edge.
+    func fit(_ size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        setFrame(NSRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height), display: true)
+    }
+
+    /// Brings the app forward first (a right-click can reach it in the background), so the panel gets the keys
     /// and closes on a click in another app.
     func show() {
-        Self.shown?.dismiss()
+        if Self.shown !== owner { Self.shown?.dismiss(returnKeys: false) }
         Self.shown = self
+        watch()
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
     }
 
+    /// Closes when the owner moves or resizes, or anything but the panel scrolls: it would be left behind.
+    func watch() {
+        let names = owner == nil ? [] : [NSWindow.didMoveNotification, NSWindow.didResizeNotification]
+        watchers = names.map { NotificationCenter.default.addObserver(forName: $0, object: owner, queue: .main) { [weak self] _ in self?.dismiss() } }
+        let token = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            self?.scrolled(in: event.window)
+            return event
+        }
+        watchers += token.map { [EventMonitor(token: $0)] } ?? []
+    }
+
+    /// A scroll outside this panel and its own drop-downs would leave it behind: it closes.
+    func scrolled(in window: NSWindow?) {
+        if !isOwn(window) { dismiss() }
+    }
+
+    /// This panel, or a panel opened from it (a popover's drop-down).
+    func isOwn(_ window: NSWindow?) -> Bool {
+        window === self || (window as? FloatingPanel)?.owner === self
+    }
+
+    static var screenFrame: (NSWindow?) -> NSRect? = { ($0?.screen ?? NSScreen.main)?.visibleFrame }
+}
+
+/// An event monitor kept among a panel's watchers, so it is removed with them.
+struct EventMonitor {
+    let token: Any
+}
+
+/// A panel holding one menu: ↑ ↓ Return Esc go to the menu.
+final class MenuPanel: FloatingPanel {
+    let entries: MenuState
+
+    /// `maxHeight`: past it the entries scroll.
+    init(_ items: [MenuItem], maxHeight: CGFloat = .greatestFiniteMagnitude) {
+        entries = MenuState(items)
+        let host = NSHostingView(rootView: MenuList(state: entries))
+        let natural = host.fittingSize
+        if natural.height > maxHeight {
+            host.rootView = MenuList(state: entries, scrollSize: CGSize(width: natural.width, height: maxHeight))
+        }
+        super.init(host)
+        entries.close = { [weak self] in self?.dismiss() }
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if Self.plainKey(event), entries.handle(keyCode: event.keyCode) { return }
+        super.sendEvent(event)
+    }
+
+    /// A panel for the items with its top-left corner at `point` (screen), moved to stay on `screen`, scrolling
+    /// when it is taller than the room there.
+    static func make(_ items: [MenuItem], at point: NSPoint, owner: NSWindow?, screen: NSRect?) -> MenuPanel {
+        let panel = MenuPanel(items, maxHeight: maxHeight(at: point, in: screen))
+        panel.place(at: point, owner: owner, screen: screen)
+        return panel
+    }
+
     /// Opens a menu with its top-left corner at `point` (screen). Tests swap it, so no menu opens.
     static var present: ([MenuItem], NSPoint, NSWindow?) -> Void = { items, point, window in
-        make(items, at: point, owner: window, screen: (window?.screen ?? NSScreen.main)?.visibleFrame).show()
+        make(items, at: point, owner: window, screen: screenFrame(window)).show()
     }
 }
 
@@ -287,9 +413,12 @@ struct DropMenu<Label: View>: View {
             .onChange(of: openRequest) { if $0 > 0 { open() } }
     }
 
+    /// Opens the menu, unless the click is the one that just closed it (a second click on the button closes it).
     func open() {
         let window = NSApp.keyWindow
-        MenuPanel.present(items(), Self.screenPoint(under: frame, in: window), window)
+        let point = Self.screenPoint(under: frame, in: window)
+        guard !FloatingPanel.justClosed(at: point) else { return }
+        MenuPanel.present(items(), point, window)
     }
 
     /// The screen point 4 points under a button's bottom-left corner, from its frame in the window's content
@@ -339,5 +468,101 @@ final class RightClickView: NSView {
     /// Reached only by a control-click (see `hitTest`).
     override func mouseDown(with event: NSEvent) {
         rightMouseDown(with: event)
+    }
+}
+
+// MARK: - Popovers
+
+extension View {
+    /// The app's own popover: a white card under the view (or under `anchor`, a rect in the view's own
+    /// coordinates), with no system arrow or border. Esc, a click elsewhere or `isPresented = false` closes it; a
+    /// second click on what opened it closes it too.
+    func panelPopover<Content: View>(isPresented: Binding<Bool>, anchor: CGRect? = nil,
+                                     @ViewBuilder content: @escaping () -> Content) -> some View {
+        modifier(PanelPopover(isPresented: isPresented, anchor: anchor, content: content))
+    }
+}
+
+struct PanelPopover<Body: View>: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    @Binding var isPresented: Bool
+    let anchor: CGRect?
+    let content: () -> Body
+    @State private var frame = CGRect.zero
+    @State private var panel: FloatingPanel?
+
+    func body(content view: Content) -> some View {
+        view
+            .background(GeometryReader { proxy in Color.clear.onAppear { frame = proxy.frame(in: .global) }
+                .onChange(of: proxy.frame(in: .global)) { frame = $0 } })
+            .onChange(of: isPresented) { $0 ? open() : close() }
+            // Its button went away (the row moved): the popover goes with it.
+            .onDisappear(perform: close)
+    }
+
+    /// The rect it hangs under, in the window: the view, or the anchor inside it.
+    static func target(_ frame: CGRect, anchor: CGRect?) -> CGRect {
+        anchor.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) } ?? frame
+    }
+
+    func open() {
+        let window = NSApp.keyWindow
+        let point = DropMenu<EmptyView>.screenPoint(under: Self.target(frame, anchor: anchor), in: window)
+        guard !FloatingPanel.justClosed(at: point) else { return isPresented = false }
+        panel = FloatingPanel.presentCard(AnyView(content().environmentObject(model)), point, window) { isPresented = false }
+    }
+
+    func close() {
+        panel?.dismiss()
+        panel = nil
+    }
+}
+
+/// A popover's white card: 10 pt corners and a hairline border (the panel draws the shadow). It reports its
+/// size, so the panel follows content that grows or shrinks.
+struct PopoverCard<Content: View>: View {
+    let content: Content
+    var resized: (CGSize) -> Void = { _ in }
+
+    var body: some View {
+        content
+            .background(Theme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+            .fixedSize()
+            .background(GeometryReader { proxy in Color.clear.preference(key: PopoverSizeKey.self, value: proxy.size) })
+            .onPreferenceChange(PopoverSizeKey.self, perform: resized)
+    }
+}
+
+struct PopoverSizeKey: PreferenceKey {
+    static var defaultValue = CGSize.zero
+
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        value = nextValue()
+    }
+}
+
+extension FloatingPanel {
+    /// A panel holding the content in a popover card at `point`; `closed` is told when it closes.
+    static func makeCard(_ card: AnyView, at point: NSPoint, owner: NSWindow?, screen: NSRect?, closed: @escaping () -> Void) -> FloatingPanel {
+        let host = NSHostingView(rootView: card)
+        let natural = host.fittingSize
+        let room = maxHeight(at: point, in: screen)
+        // Taller than the room on screen (a Filter with many fields): the content scrolls.
+        let content = natural.height > room ? AnyView(ScrollView(.vertical) { card }.frame(width: natural.width, height: room)) : card
+        host.rootView = content
+        let panel = FloatingPanel(host)
+        host.rootView = AnyView(PopoverCard(content: content) { [weak panel] in panel?.fit($0) })
+        panel.place(at: point, owner: owner, screen: screen)
+        panel.onClose = closed
+        return panel
+    }
+
+    /// Opens a popover card at `point` (screen). Tests swap it, so no panel opens.
+    static var presentCard: (AnyView, NSPoint, NSWindow?, @escaping () -> Void) -> FloatingPanel? = { card, point, window, closed in
+        let panel = makeCard(card, at: point, owner: window, screen: screenFrame(window), closed: closed)
+        panel.show()
+        return panel
     }
 }
