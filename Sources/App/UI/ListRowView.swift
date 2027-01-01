@@ -139,7 +139,7 @@ class TaskView: NSView, NSDraggingSource, NSViewToolTipOwner {
         case .complete: model.toggleCompleted(task.id)
         case .select, .open: model.selectedID = Self.opened(click, row: task.id)
         case .edit(let request): edit(request)
-        case .projectMenu(let rect): Self.popUp(MenuItem.menu(ProjectCell.items(task, model)), NSPoint(x: rect.minX, y: rect.maxY - 6), self)
+        case .projectMenu(let rect): Self.popUp(ProjectCell.items(task, model), NSPoint(x: rect.minX, y: rect.maxY - 6), self)
         }
     }
 
@@ -151,9 +151,9 @@ class TaskView: NSView, NSDraggingSource, NSViewToolTipOwner {
         return row
     }
 
-    /// Shows a menu at a point of the row; tests swap it so no menu opens.
-    static var popUp: (NSMenu, NSPoint, NSView) -> Void = { menu, point, view in
-        menu.popUp(positioning: nil, at: point, in: view)
+    /// Shows a menu with its top-left corner at a point of the row; tests swap it so no menu opens.
+    static var popUp: ([MenuItem], NSPoint, NSView) -> Void = { items, point, view in
+        MenuPanel.present(items, view.window?.convertPoint(toScreen: view.convert(point, to: nil)) ?? NSEvent.mouseLocation, view.window)
     }
 
     override func mouseDown(with event: NSEvent) {

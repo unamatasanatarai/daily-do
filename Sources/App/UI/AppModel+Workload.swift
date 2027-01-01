@@ -6,6 +6,12 @@ enum WorkloadZoom: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Wide to narrow columns: larger and smaller magnifiers, then a week and a month of the calendar.
+    var icon: String {
+        [.daysLarge: "plus.magnifyingglass", .daysSmall: "minus.magnifyingglass", .weeks: "calendar", .months: "calendar.circle"][self]
+            ?? "calendar"
+    }
+
     var dayWidth: Double {
         [.daysLarge: 64, .daysSmall: 40, .weeks: 18, .months: 7][self] ?? 64
     }

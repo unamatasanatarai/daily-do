@@ -342,13 +342,23 @@ enum ModelTests {
                 board.releaseGlobally()
                 model.selectedID = ids[1]
                 model.pendingDeleteID = ids[1]
-                model.confirmDeletePresented(true)
-                try expectEqual(model.pendingDeleteID, ids[1])
-                model.confirmDelete()
+                try expect(model.modalOpen && model.shownConfirmation?.action == "Delete")
+                try expect(model.shownConfirmation?.message.contains(model.task(ids[1])?.title ?? "?") == true)
+                model.confirm()
                 try expect(model.task(ids[1]) == nil && model.selectedID == nil && model.pendingDeleteID == nil)
                 model.pendingDeleteID = ids[3]
-                model.confirmDeletePresented(false)
-                try expect(model.pendingDeleteID == nil)
+                try expect(model.handle(.escape) && model.pendingDeleteID == nil && model.task(ids[3]) != nil, "Esc cancels")
+                var removed = false
+                model.settingsOpen = true
+                model.confirmation = Confirmation(title: "Delete Work?", message: "", action: "Delete") { removed = true }
+                try expect(model.shownConfirmation?.title == "Delete Work?")
+                model.backdropClicked()
+                try expect(model.confirmation == nil && model.settingsOpen && !removed, "a click beside the question cancels only it")
+                model.confirmation = Confirmation(title: "Delete Work?", message: "", action: "Delete") { removed = true }
+                model.confirm()
+                try expect(removed && model.confirmation == nil && model.settingsOpen)
+                model.backdropClicked()
+                try expect(!model.settingsOpen)
             }
         }
 
@@ -1053,6 +1063,7 @@ enum ModelTests {
                 try expect(model.task(model.selectedID ?? 0)?.completed == true)
                 model.perform(.shortcut(.delete))
                 try expectEqual(model.pendingDeleteID, model.selectedID)
+                try expect(model.perform(.escape) && model.pendingDeleteID == nil, "Esc closes the question first")
                 model.startDraft(in: nil)
                 try expect(model.perform(.escape) && model.draft == nil)
                 try expect(model.perform(.escape) && model.selectedID == nil)
@@ -1064,9 +1075,50 @@ enum ModelTests {
             }
         }
 
+        test("Sort, column header and field type menus: icons, ticks and actions") {
+            try UITests.withModel { model, _ in
+                func titles(_ items: [MenuItem]) -> [String] { items.compactMap { if case .action(let t, _, _, _, _, _) = $0 { return t } else { return nil } } }
+                func checked(_ items: [MenuItem]) -> [String] {
+                    items.compactMap { if case .action(let t, _, let on, _, _, _) = $0, on { return t } else { return nil } }
+                }
+                func run(_ items: [MenuItem], _ title: String) {
+                    items.forEach { if case .action(title, _, _, _, _, let go) = $0 { go() } }
+                }
+                try expectEqual(checked(model.sortItems), ["Manual"])
+                run(model.sortItems, "Due date")
+                try expectEqual(checked(model.sortItems), ["Due date"])
+                run(model.sortItems, "Estimate")
+                try expectEqual(model.state.sortKey, "field:Estimate")
+                run(model.sortItems, "Manual")
+                try expect(model.isManualSort && titles(model.sortItems).contains("Status"))
+
+                let status = ListColumn(id: "field:Status", title: "Status", width: 100)
+                try expectEqual(titles(model.columnItems(status)), ["Group by Status", "Sort by Status", "Hide column"])
+                try expectEqual(titles(model.columnItems(ListColumn(id: "name", title: "Name", width: 100))), ["Sort by Name"])
+                try expectEqual(titles(model.columnItems(ListColumn(id: "due", title: "Due date", width: 100))), ["Sort by Due date", "Hide column"])
+                run(model.columnItems(status), "Group by Status")
+                run(model.columnItems(status), "Sort by Status")
+                run(model.columnItems(status), "Hide column")
+                try expect(model.state.sortKey == "field:Status" && model.state.hiddenColumns.contains("field:Status"))
+
+                var picked = FieldType.text
+                let types = FieldSheet.typeItems(.date) { picked = $0 }
+                try expectEqual(checked(types), ["Date"])
+                run(types, "Number")
+                try expectEqual(picked, .number)
+
+                let menu = MenuState([.divider, .action("A", icon: .symbol("a.circle")) {}])
+                menu.hover(0, true)
+                menu.hover(1, false)
+                try expect(menu.highlighted == nil)
+                menu.hover(1, true)
+                try expectEqual(menu.highlighted, 1)
+            }
+        }
+
         test("The board's Groups menu has no None") {
             try UITests.withModel { model, _ in
-                func titles() -> [String] { model.groupingItems.compactMap { if case .action(let t, _, _) = $0 { return t } else { return nil } } }
+                func titles() -> [String] { model.groupingItems.compactMap { if case .action(let t, _, _, _, _, _) = $0 { return t } else { return nil } } }
                 model.mode = .list
                 try expect(titles().first == "None")
                 model.mode = .board

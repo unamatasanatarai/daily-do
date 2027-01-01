@@ -139,6 +139,8 @@ final class AppModel: ObservableObject {
     @Published var editingTitleID: Int64?
     /// A task waiting for the user to confirm its deletion.
     @Published var pendingDeleteID: Int64?
+    /// Any other question before something goes for good (a view, section, field or project).
+    @Published var confirmation: Confirmation?
     /// The field being created or edited in the field sheet.
     @Published var fieldSheet: FieldSheetRequest?
     /// The settings sheet: projects, fields and capacity.
@@ -361,13 +363,24 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func confirmDelete() {
-        pendingDeleteID.map(delete)
-        pendingDeleteID = nil
+    /// The question on screen: one asked with `confirmation`, else deleting `pendingDeleteID`.
+    var shownConfirmation: Confirmation? {
+        confirmation ?? pendingDeleteID.map { id in
+            Confirmation(title: "Delete this task?", message: "“\(task(id)?.title ?? "")” and its comments will be gone. Completing it keeps it.",
+                         action: "Delete") { [weak self] in self?.delete(id) }
+        }
     }
 
-    func confirmDeletePresented(_ shown: Bool) {
-        pendingDeleteID = shown ? pendingDeleteID : nil
+    /// The confirmation's button: closes it, then does what it asked about.
+    func confirm() {
+        let asked = shownConfirmation
+        cancelConfirmation()
+        asked?.run()
+    }
+
+    func cancelConfirmation() {
+        confirmation = nil
+        pendingDeleteID = nil
     }
 
     /// The copy opens in the detail panel. Store.duplicateTask is also the MCP tool duplicate_task.
@@ -534,6 +547,15 @@ final class AppModel: ObservableObject {
         }
         return (start.map { min($0, day) }, day)
     }
+}
+
+/// A question before something goes for good, drawn by `ModalLayer` as the app's own card: title, message, and
+/// the button that does it (in the danger colour) beside Cancel.
+struct Confirmation {
+    let title: String
+    let message: String
+    let action: String
+    let run: () -> Void
 }
 
 /// One dependency as the task's panel shows it: the other task, and whether it blocks this one.

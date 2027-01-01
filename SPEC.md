@@ -487,7 +487,7 @@ In order, 20 pt side padding:
 
 ## 8. Inputs and controls
 
-Every control in the app comes from one shared set of components (`Inputs.swift`, `Components.swift`); no view uses a raw system menu, picker, text field or text editor. All of them behave the same way.
+Every control in the app comes from one shared set of components (`Inputs.swift`, `Components.swift`, `Menus.swift`); no view uses a raw system menu, context menu, alert, picker, text field or text editor. All of them behave the same way. Only the macOS menu bar (Daily Do!, Edit, Task, View, Window) and the menu bar item’s menu stay native.
 
 ### 8.1 Behaviour rules
 
@@ -495,7 +495,8 @@ Every control in the app comes from one shared set of components (`Inputs.swift`
 - **Popovers and in-window sheets** close on Esc or a click outside.
 - **Every clickable thing** (buttons, menus, chips, task ID links, date fields, list rows, board cards) shows the pointing-hand cursor. Workload bars keep the arrow; their grips show the resize arrows.
 - **Pressed** buttons dim to 70 %.
-- **Menus** are built when they open, so they always show the current state; the current choice has a ✓.
+- **Menus** are the app’s own (section 8.4), built when they open, so they always show the current state; the current choice has a ✓.
+- **Questions before deleting** (task, section, view, field, project) are the app’s own card (section 8.4), never a system alert.
 
 ### 8.2 Components
 
@@ -510,7 +511,8 @@ Every control in the app comes from one shared set of components (`Inputs.swift`
 | Check box | 14 pt square, 4 pt corners; accent with a white 9 pt bold tick when on, white with a circle-grey border when off | Filters, column toggles |
 | Tab toggle | A toolbar tab that is tinted when on | Working days |
 | Colour swatches | 16 pt circles of the 7 option pastels with an ink ring (2 pt on the chosen one) | Option colours |
-| Drop menu | A button that opens a native menu under the pointer | All menus |
+| Drop menu | A button that opens the app menu (8.4) 4 pt under its bottom-left corner | All drop-down menus |
+| Right-click menu | The app menu at the pointer on a right-click or control-click; other clicks pass through | Tabs, list column headers, comments, workload bars |
 | Text input | White; 8 × 5 pt padding; 6 pt corners; grey border, accent while focused. Bare form for titles and table cells | All one-line fields |
 | Text area | Same frame, multi-line, grey placeholder, always light text colours | Description, comments |
 | Wrapping input | A one-line value that wraps and grows as typed | Task title in the panel |
@@ -531,6 +533,12 @@ A 290 pt popover with 14 pt padding:
 - **Drag** from one day to another to set the whole range, shown live. Press and release on one day is a click.
 - **Clear** in the footer clears both dates.
 - A date field (custom field) uses the same grid with a single date.
+
+### 8.4 Menus and questions
+
+**Menu:** a white card (8 pt corners, 1 pt border, soft shadow) floating over the window, 5 pt inside padding, at least 180 pt wide, 13 pt text. Each entry is 26 pt high: a 16 pt icon column (an SF Symbol in soft ink, or a 10 pt dot in a palette colour for colours and projects), the title, and a ✓ in accent ink on the current choice. **Every entry has an icon.** The entry under the pointer, or chosen with ↑ ↓, gets a lavender (accent-soft) fill with 5 pt corners; Return picks it, Esc closes. An entry that deletes is drawn in the danger red; a greyed-out entry is faint and cannot be picked. Headers are 10.5 pt semibold faint capitals; dividers are 1 pt border lines. The menu opens below its button or the pointer, moved to stay on screen (above when there is no room below), and closes on a choice, Esc, or a click anywhere else. A menu opened from a popover closes that popover when clicked.
+
+**Question** (“Delete ‹name›?”): the same in-window card as the name prompt (340 pt), over a dimmed backdrop: a trash mark in a rose circle, the title (16 pt semibold), what will happen (13 pt grey), then Cancel (Esc) and the action in a red primary button (Return). Over Settings it dims Settings once more, and a click beside it cancels only the question.
 
 ## 9. Visual design
 

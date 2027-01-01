@@ -81,7 +81,9 @@ struct WorkloadNavigation: View {
             IconButton(symbol: "chevron.right", help: "Later") { model.shiftWorkload(1) }
             DropMenu(items: {
                 [.header("See capacity over time")]
-                    + WorkloadZoom.allCases.map { zoom in .action(zoom.rawValue, checked: model.zoom == zoom) { model.state.zoom = zoom.rawValue } }
+                    + WorkloadZoom.allCases.map { zoom in
+                        .action(zoom.rawValue, icon: .symbol(zoom.icon), checked: model.zoom == zoom) { model.state.zoom = zoom.rawValue }
+                    }
             }) {
                 ToolLabel(title: model.zoom.rawValue, icon: "plus.magnifyingglass")
             }
@@ -574,8 +576,12 @@ struct WorkloadOptions: View {
 
     func colorChoices() -> [MenuItem] {
         (["project", "none"] + model.selectFields.map { "field:" + $0.name }).map { key in
-            .action(Self.colorByTitle(key), checked: model.state.colorBy == key) { model.state.colorBy = key }
+            .action(Self.colorByTitle(key), icon: .symbol(Self.colorByIcon(key)), checked: model.state.colorBy == key) { model.state.colorBy = key }
         }
+    }
+
+    static func colorByIcon(_ key: String) -> String {
+        ["project": "folder", "none": "circle.slash"][key] ?? "paintpalette"
     }
 
     /// "Project", "None", or the field's name.

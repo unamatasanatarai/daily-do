@@ -80,12 +80,38 @@ extension AppModel {
         }
     }
 
+    /// The Sort menu: Manual, the task's own dates, name and project, then every custom field; the current one ticked.
+    var sortItems: [MenuItem] {
+        [.action("Manual", icon: .symbol("hand.draw"), checked: isManualSort) { self.setSort("manual") }, .divider]
+            + Self.sortKeys.map { key in
+                .action(Self.sortNames[key] ?? key, icon: .symbol(Self.sortIcons[key] ?? "arrow.up.arrow.down"), checked: state.sortKey == key) {
+                    self.setSort(key)
+                }
+            }
+            + [.divider] + fields.map { field in
+                .action(field.name, icon: .symbol(field.type.icon), checked: state.sortKey == "field:" + field.name) {
+                    self.setSort("field:" + field.name)
+                }
+            }
+    }
+
+    /// A list column header's right-click menu: group by it (when it can group), sort by it, hide it (not Name).
+    func columnItems(_ column: ListColumn) -> [MenuItem] {
+        let group: [MenuItem] = Grouping.forColumn(column.id).map { grouping in
+            [.action("Group by \(column.title)", icon: .symbol("rectangle.grid.1x2")) { self.setGrouping(grouping) }]
+        } ?? []
+        let hide: [MenuItem] = column.id == "name" ? [] : [.action("Hide column", icon: .symbol("eye.slash")) { self.toggleColumn(column.id) }]
+        return group + [.action("Sort by \(column.title)", icon: .symbol("arrow.up.arrow.down")) { self.setSort(column.id) }] + hide
+    }
+
     /// The Groups menu: None (not on the board, which always groups), Project, then every custom field.
     var groupingItems: [MenuItem] {
-        let none: [MenuItem] = mode == .board ? [] : [.action("None", checked: grouping == .none) { self.setGrouping(.none) }]
-        return none + [.action("Project", checked: grouping == .project) { self.setGrouping(.project) }]
+        let none: [MenuItem] = mode == .board ? [] : [.action("None", icon: .symbol("circle.slash"), checked: grouping == .none) { self.setGrouping(.none) }]
+        return none + [.action("Project", icon: .symbol("folder"), checked: grouping == .project) { self.setGrouping(.project) }]
             + (fields.isEmpty ? [] : [.divider])
-            + fields.map { field in .action(field.name, checked: grouping == .field(field.name)) { self.setGrouping(.field(field.name)) } }
+            + fields.map { field in
+                .action(field.name, icon: .symbol(field.type.icon), checked: grouping == .field(field.name)) { self.setGrouping(.field(field.name)) }
+            }
     }
 
     func setGrouping(_ grouping: Grouping) {
@@ -187,6 +213,11 @@ extension AppModel {
     ]
 
     static let sortKeys = ["start", "due", "created", "updated", "completed", "name", "project"]
+
+    static let sortIcons = [
+        "start": "calendar", "due": "calendar.badge.exclamationmark", "created": "plus.circle", "updated": "clock.arrow.circlepath",
+        "completed": "checkmark.circle", "name": "textformat", "project": "folder"
+    ]
 
     /// "Sort", or "Sort: Due date ↑".
     var sortLabel: String {

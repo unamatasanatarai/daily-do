@@ -40,12 +40,6 @@ struct RootView: View {
         .foregroundColor(Theme.ink)
         .accentColor(Theme.accent)
         .overlay(ModalLayer())
-        .alert("Delete this task?", isPresented: Binding(get: { model.pendingDeleteID != nil }, set: { model.confirmDeletePresented($0) })) {
-            Button("Delete", role: .destructive) { model.confirmDelete() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("“\(model.pendingDeleteID.flatMap(model.task)?.title ?? "")” and its comments will be gone. Completing it keeps it.")
-        }
     }
 
     /// Below this width the detail panel covers the view instead of sitting beside it.
@@ -149,9 +143,10 @@ struct ProjectHeader: View {
 
     /// "All projects", then every project with its open tasks.
     func projectMenu() -> [MenuItem] {
-        [.action("All projects", checked: model.projectFilter == nil) { model.projectFilter = nil }, .divider]
+        [.action("All projects", icon: .symbol("square.stack"), checked: model.projectFilter == nil) { model.projectFilter = nil }, .divider]
             + model.projects.map { project in
-                .action("\(project.name)  ·  \(project.openTasks)", checked: model.projectFilter == project.name) { model.projectFilter = project.name }
+                .action("\(project.name)  ·  \(project.openTasks)", icon: .color(Theme.project(project.color)),
+                        checked: model.projectFilter == project.name) { model.projectFilter = project.name }
             }
     }
 }
@@ -200,7 +195,7 @@ struct ViewTabs: View {
         HStack(spacing: 4) {
             ForEach(shown.map { model.views[$0] }) { ViewTab(view: $0) }
             if !hidden.isEmpty {
-                DropMenu(items: { hidden.map { view in .icon(view.name, symbol: view.kind.icon) { model.viewID = view.id } } }) {
+                DropMenu(items: { hidden.map { view in .action(view.name, icon: .symbol(view.kind.icon)) { model.viewID = view.id } } }) {
                     Image(systemName: "ellipsis")
                 }
                 .buttonStyle(IconButtonStyle())
@@ -248,7 +243,7 @@ struct ViewTabs: View {
     }
 
     func newViewItems() -> [MenuItem] {
-        ViewMode.allCases.map { kind in .icon("New \(kind.rawValue)…", symbol: kind.icon) { model.namePrompt = .newView(kind) } }
+        ViewMode.allCases.map { kind in .action("New \(kind.rawValue)…", icon: .symbol(kind.icon)) { model.namePrompt = .newView(kind) } }
     }
 }
 
@@ -279,7 +274,6 @@ struct ViewTabLabel: View {
 struct ViewTab: View {
     @EnvironmentObject var model: AppModel
     let view: SavedView
-    @State private var confirmRemove = false
 
     var body: some View {
         Button { model.viewID = view.id } label: { ViewTabLabel(view: view, edited: model.isEdited(view)) }
@@ -287,22 +281,20 @@ struct ViewTab: View {
         .help("\(view.name) · \(view.kind.rawValue)" + (model.isEdited(view) ? " · unsaved changes" : ""))
         .onDrag { model.beginDrag(.view(view.id)) }
         .onDrop(of: [.plainText], isTargeted: nil) { _ in model.dropView(on: view.id) }
-        .contextMenu {
-            Button("Rename…") { model.namePrompt = .renameView(view) }
-            Button("Move left") { model.moveView(view.id, by: -1) }
-                .disabled(model.views.first?.id == view.id)
-            Button("Move right") { model.moveView(view.id, by: 1) }
-                .disabled(model.views.last?.id == view.id)
-            Divider()
-            Button("Remove…") { confirmRemove = true }
-                .disabled(!model.canRemove(view))
-        }
-        .alert("Remove \(view.name)?", isPresented: $confirmRemove) {
-            Button("Remove", role: .destructive) { model.removeView(view.id) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The view and its saved layouts will be gone. Tasks are not affected.")
-        }
+        .rightClickMenu { Self.items(view, model) }
+    }
+
+    /// Rename, move and remove; moving stops at the ends and the last view of a kind cannot go.
+    static func items(_ view: SavedView, _ model: AppModel) -> [MenuItem] {
+        [.action("Rename…", icon: .symbol("pencil")) { model.namePrompt = .renameView(view) },
+         .action("Move left", icon: .symbol("arrow.left"), enabled: model.views.first?.id != view.id) { model.moveView(view.id, by: -1) },
+         .action("Move right", icon: .symbol("arrow.right"), enabled: model.views.last?.id != view.id) { model.moveView(view.id, by: 1) },
+         .divider,
+         .action("Remove…", icon: .symbol("trash"), enabled: model.canRemove(view), danger: true) {
+             model.confirmation = Confirmation(title: "Remove \(view.name)?",
+                                               message: "The view and its saved layouts will be gone. Tasks are not affected.",
+                                               action: "Remove") { model.removeView(view.id) }
+         }]
     }
 }
 
@@ -332,7 +324,7 @@ struct SaveViewButton: View {
     }
 
     func items() -> [MenuItem] {
-        [.action("Save as new view…") { model.namePrompt = .saveViewAs(model.currentView) }]
+        [.action("Save as new view…", icon: .symbol("plus.square.on.square")) { model.namePrompt = .saveViewAs(model.currentView) }]
     }
 }
 
@@ -456,11 +448,7 @@ struct SortButton: View {
 
     var body: some View {
         ClearablePill(active: !model.isManualSort, clearHelp: "Stop sorting", clear: model.clearSort) {
-            DropMenu(items: {
-                [.action("Manual") { model.setSort("manual") }, .divider]
-                    + AppModel.sortKeys.map { key in .action(AppModel.sortNames[key] ?? key) { model.setSort(key) } }
-                    + [.divider] + model.fields.map { field in .action(field.name) { model.setSort("field:" + field.name) } }
-            }) {
+            DropMenu(items: { model.sortItems }) {
                 ToolLabel(title: model.sortLabel, icon: "arrow.up.arrow.down")
             }
             .help("Sort")

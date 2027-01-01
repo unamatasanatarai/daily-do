@@ -132,6 +132,8 @@ final class BarLanesView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // Control-click is a right-click, as everywhere on the Mac.
+        guard !event.modifierFlags.contains(.control) else { return rightMouseDown(with: event) }
         let point = convert(event.locationInWindow, from: nil)
         guard let placed = placed(at: point) else { return }
         press = Press(id: placed.bar.id, grip: grip(at: point, of: placed), start: event.locationInWindow)
@@ -199,13 +201,16 @@ final class BarLanesView: NSView {
         return point.y < outer.convert(outer.bounds, to: nil).minY
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
-        placed(at: convert(event.locationInWindow, from: nil)).flatMap { menu($0.bar.id) }
+    /// A right-click on a bar opens its menu at the pointer.
+    override func rightMouseDown(with event: NSEvent) {
+        guard let items = placed(at: convert(event.locationInWindow, from: nil)).flatMap({ menu($0.bar.id) }) else { return }
+        MenuPanel.present(items, NSEvent.mouseLocation, window)
     }
 
-    func menu(_ id: Int64) -> NSMenu? {
+    func menu(_ id: Int64) -> [MenuItem]? {
         guard let model = model else { return nil }
-        return MenuItem.menu([.action("Open details") { model.selectedID = id }, .action("Clear dates") { model.clearDates(id) }])
+        return [.action("Open details", icon: .symbol("sidebar.right")) { model.selectedID = id },
+                .action("Clear dates", icon: .symbol("calendar.badge.minus")) { model.clearDates(id) }]
     }
 
     override func updateTrackingAreas() {

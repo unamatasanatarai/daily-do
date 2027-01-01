@@ -11,7 +11,6 @@ struct FieldSheet: View {
     @State var suffix: String
     /// nil: every project.
     @State var projects: Set<String>?
-    @State private var confirmDelete = false
 
     struct OptionDraft: Identifiable, Equatable {
         let id = UUID()
@@ -34,6 +33,11 @@ struct FieldSheet: View {
     static let typeNames: [FieldType: String] = [.select: "Single-select", .date: "Date", .text: "Text", .number: "Number"]
     static let typeIcons: [FieldType: String] = [.select: "chevron.down.circle", .date: "calendar", .text: "textformat", .number: "number"]
 
+    /// The Type menu: every field type with its icon; the chosen one ticked.
+    static func typeItems(_ chosen: FieldType, _ choose: @escaping (FieldType) -> Void) -> [MenuItem] {
+        types.map { kind in .action(typeNames[kind] ?? "", icon: .symbol(kind.icon), checked: kind == chosen) { choose(kind) } }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(original == nil ? "Add field" : "Edit field").font(.system(size: 16, weight: .semibold))
@@ -41,7 +45,7 @@ struct FieldSheet: View {
             if original == nil {
                 HStack {
                     Text("Type").foregroundColor(Theme.inkSoft)
-                    DropMenu(items: { Self.types.map { kind in .action(Self.typeNames[kind] ?? "", checked: kind == type) { type = kind } } }) {
+                    DropMenu(items: { Self.typeItems(type) { type = $0 } }) {
                         HStack(spacing: 6) {
                             Label(Self.typeNames[type] ?? "", systemImage: Self.typeIcons[type] ?? "circle")
                             Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundColor(Theme.inkSoft)
@@ -65,15 +69,12 @@ struct FieldSheet: View {
             projectPicker
             HStack {
                 if let field = original {
-                    Button("Delete field…") { confirmDelete = true }
-                        .buttonStyle(ToolbarButtonStyle())
-                        .foregroundColor(Theme.danger)
-                        .alert("Delete \(field.name)?", isPresented: $confirmDelete) {
-                            Button("Delete", role: .destructive) { model.deleteField(field.name); model.fieldSheet = nil }
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            Text("Every task loses its \(field.name) value.")
-                        }
+                    Button("Delete field…") {
+                        model.confirmation = Confirmation(title: "Delete \(field.name)?", message: "Every task loses its \(field.name) value.",
+                                                          action: "Delete") { model.deleteField(field.name); model.fieldSheet = nil }
+                    }
+                    .buttonStyle(ToolbarButtonStyle())
+                    .foregroundColor(Theme.danger)
                 }
                 Spacer()
                 Button("Cancel") { model.fieldSheet = nil }
@@ -156,6 +157,53 @@ struct FieldSheet: View {
     }
 }
 
+/// A prompt's white card with rounded corners and a soft shadow.
+struct ModalCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .shadow(color: Color.black.opacity(0.18), radius: 24, y: 8)
+    }
+}
+
+/// The app's own "are you sure": a trash mark, the question, what will happen, then Cancel (Esc) and the
+/// action in red (Return).
+struct ConfirmSheet: View {
+    @EnvironmentObject var model: AppModel
+    let asked: Confirmation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "trash")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(Theme.danger)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(Theme.dangerSoft))
+                Text(asked.title).font(.system(size: 16, weight: .semibold)).lineLimit(2)
+            }
+            Text(asked.message).foregroundColor(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel", action: model.cancelConfirmation)
+                    .buttonStyle(OutlineButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                Button(asked.action, action: model.confirm)
+                    .buttonStyle(PrimaryButtonStyle(fill: Theme.danger))
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .font(.system(size: 13))
+        .foregroundColor(Theme.ink)
+        .padding(20)
+        .frame(width: 340)
+        .background(Theme.surface)
+    }
+}
+
 /// Asks for one name: a new project or section, or a new name for one.
 struct NameSheet: View {
     @EnvironmentObject var model: AppModel
@@ -203,17 +251,23 @@ struct ModalLayer: View {
             ZStack {
                 Color.black.opacity(0.22)
                     .contentShape(Rectangle())
-                    .onTapGesture(perform: model.closeAllModals)
+                    .onTapGesture(perform: model.backdropClicked)
                 Group {
                     if let prompt = model.namePrompt {
-                        NameSheet(prompt: prompt)
-                    } else {
-                        SettingsSheet()
+                        ModalCard { NameSheet(prompt: prompt) }
+                    } else if model.settingsOpen {
+                        ModalCard { SettingsSheet() }
                     }
                 }
-                .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .shadow(color: Color.black.opacity(0.18), radius: 24, y: 8)
+                // Under a question, so Return and Esc reach only the question's buttons.
+                .disabled(model.shownConfirmation != nil)
+                if let asked = model.shownConfirmation {
+                    if model.settingsOpen || model.namePrompt != nil {
+                        // Over Settings: its own dimming, and a click on it cancels only the question.
+                        Color.black.opacity(0.12).contentShape(Rectangle()).onTapGesture(perform: model.cancelConfirmation)
+                    }
+                    ModalCard { ConfirmSheet(asked: asked) }
+                }
             }
         }
     }
@@ -262,7 +316,6 @@ struct SettingsSheet: View {
 struct ProjectSettings: View {
     @EnvironmentObject var model: AppModel
     @State private var name = ""
-    @State private var deleting: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -275,7 +328,10 @@ struct ProjectSettings: View {
                     .help("Colour")
                     InlineText(value: project.name) { model.renameProject(project.name, to: $0) }
                     Text("\(project.openTasks) open").foregroundColor(Theme.inkSoft)
-                    IconButton(symbol: "trash", help: "Delete project") { deleting = project.name }
+                    IconButton(symbol: "trash", help: "Delete project") {
+                        model.confirmation = Confirmation(title: "Delete \(project.name)?", message: "Its tasks stay, without a project.",
+                                                          action: "Delete") { model.deleteProject(project.name) }
+                    }
                 }
                 .frame(height: 30)
                 Hairline()
@@ -288,12 +344,6 @@ struct ProjectSettings: View {
                 Button("Add project", action: add).buttonStyle(OutlineButtonStyle()).disabled(nonEmpty(name) == nil)
             }
             .padding(.top, 8)
-        }
-        .alert("Delete \(deleting ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            Button("Delete", role: .destructive) { deleting.map(model.deleteProject) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Its tasks stay, without a project.")
         }
     }
 
@@ -312,7 +362,7 @@ struct FieldSettings: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(model.fields, id: \.name) { field in
                 HStack(spacing: 8) {
-                    Image(systemName: FieldSheet.typeIcons[field.type] ?? "circle").foregroundColor(Theme.inkSoft).frame(width: 18)
+                    Image(systemName: field.type.icon).foregroundColor(Theme.inkSoft).frame(width: 18)
                     Text(field.name)
                     Text(FieldSheet.typeNames[field.type] ?? "").foregroundColor(Theme.inkSoft)
                     Spacer()
@@ -384,9 +434,9 @@ struct CapacitySettings: View {
 
     /// "None", then every number field.
     func hoursChoices() -> [MenuItem] {
-        [.action("None", checked: model.settings.hoursField == nil) { model.saveSettings(model.settings.with(hoursField: nil)) }]
+        [.action("None", icon: .symbol("circle.slash"), checked: model.settings.hoursField == nil) { model.saveSettings(model.settings.with(hoursField: nil)) }]
             + model.fields.filter { $0.type == .number }.map { field in
-                .action(field.name, checked: model.settings.hoursField == field.name) {
+                .action(field.name, icon: .symbol("number"), checked: model.settings.hoursField == field.name) {
                     model.saveSettings(model.settings.with(hoursField: field.name))
                 }
             }

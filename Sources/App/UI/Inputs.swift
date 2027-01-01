@@ -103,13 +103,16 @@ struct OutlineButtonStyle: ButtonStyle {
 
 /// A filled accent button, such as Save.
 struct PrimaryButtonStyle: ButtonStyle {
+    /// Accent by default; `Theme.danger` for a button that deletes.
+    var fill = Theme.accent
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12.5, weight: .semibold))
             .foregroundColor(.white)
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.accent))
+            .background(RoundedRectangle(cornerRadius: 6).fill(fill))
             .opacity(configuration.isPressed ? 0.7 : 1)
             .contentShape(Rectangle())
             .pointingHand()
@@ -254,136 +257,6 @@ struct ColorSwatches: View {
                 .buttonStyle(ClickableButtonStyle())
             }
         }
-    }
-}
-
-// MARK: - Menus
-
-/// One entry of a drop-down menu.
-enum MenuItem {
-    case action(String, checked: Bool = false, run: () -> Void)
-    /// An entry with an SF Symbol before its title, such as a view's kind.
-    case icon(String, symbol: String, run: () -> Void)
-    case header(String)
-    case submenu(String, [MenuItem])
-    case divider
-
-    static let colorNames = ["Lavender", "Mint", "Peach", "Sky", "Butter", "Rose", "Sage"]
-
-    /// The project palette's 15 warm pastels, by name; distinct from `colorNames` so each swatch finds its colour.
-    static let projectColorNames = ["Apricot", "Melon", "Coral", "Blush", "Petal", "Orchid", "Wisteria", "Cream",
-                                    "Honey", "Marigold", "Terracotta", "Sand", "Pistachio", "Fern", "Seafoam"]
-
-    static func projectColorItems(_ choose: @escaping (Int) -> Void) -> [MenuItem] {
-        projectColorNames.indices.map { index in .action(projectColorNames[index]) { choose(index) } }
-    }
-
-    /// One entry per palette colour, each with its swatch.
-    static func colorItems(_ choose: @escaping (Int) -> Void) -> [MenuItem] {
-        colorNames.indices.map { index in .action(colorNames[index]) { choose(index) } }
-    }
-
-    static func menu(_ items: [MenuItem]) -> NSMenu {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        items.forEach { menu.addItem($0.nsItem()) }
-        return menu
-    }
-
-    func nsItem() -> NSMenuItem {
-        switch self {
-        case let .action(title, checked, run):
-            return MenuItem.actionItem(title, checked: checked, image: MenuItem.swatch(title), run)
-        case let .icon(title, symbol, run):
-            return MenuItem.actionItem(title, checked: false, image: MenuItem.symbol(symbol), run)
-        case let .header(title):
-            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            return item
-        case let .submenu(title, items):
-            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            item.submenu = MenuItem.menu(items)
-            return item
-        case .divider:
-            return NSMenuItem.separator()
-        }
-    }
-
-    /// A round swatch for a palette colour's entry, nil for every other entry.
-    static func swatch(_ title: String) -> NSImage? {
-        swatchSlot(title).map { index in
-            NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
-                NSColor(Theme.pastelInk(index)).setFill()
-                NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
-                return true
-            }
-        }
-    }
-
-    static func actionItem(_ title: String, checked: Bool, image: NSImage?, _ run: @escaping () -> Void) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: #selector(MenuTarget.fire), keyEquivalent: "")
-        let target = MenuTarget(run)
-        item.target = target
-        item.representedObject = target
-        item.state = checked ? .on : .off
-        item.image = image
-        return item
-    }
-
-    /// A menu entry's icon: the symbol in the soft ink the tabs use.
-    static func symbol(_ name: String) -> NSImage? {
-        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(Theme.inkSoft)]))
-        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
-    }
-
-    static func swatchSlot(_ title: String) -> Int? {
-        colorNames.firstIndex(of: title) ?? projectColorNames.firstIndex(of: title).map(Theme.project)
-    }
-}
-
-/// Holds a menu entry's closure for AppKit's target–action.
-final class MenuTarget: NSObject {
-    let run: () -> Void
-
-    init(_ run: @escaping () -> Void) {
-        self.run = run
-    }
-
-    @objc func fire() {
-        run()
-    }
-}
-
-/// A button that opens a menu under the pointer. Style it like any button: `.buttonStyle(ToolbarButtonStyle())`.
-/// The items are built when it opens, so they always show the current state.
-/// `openRequest`: each change above 0 opens it from the keyboard, under the button.
-struct DropMenu<Label: View>: View {
-    let items: () -> [MenuItem]
-    var openRequest = 0
-    @ViewBuilder let label: Label
-    @State private var frame = CGRect.zero
-
-    var body: some View {
-        Button(action: open) { label }
-            .background(GeometryReader { proxy in Color.clear.onAppear { frame = proxy.frame(in: .global) }
-                .onChange(of: proxy.frame(in: .global)) { frame = $0 } })
-            .onChange(of: openRequest) { if $0 > 0 { openUnderButton() } }
-    }
-
-    func open() {
-        MenuItem.menu(items()).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
-
-    func openUnderButton() {
-        MenuItem.menu(items()).popUp(positioning: nil, at: Self.screenPoint(under: frame, in: NSApp.keyWindow), in: nil)
-    }
-
-    /// The screen point under a button's bottom-left corner, from its frame in the window (top-left origin); the
-    /// pointer when there is no window.
-    static func screenPoint(under frame: CGRect, in window: NSWindow?) -> NSPoint {
-        guard let window = window else { return NSEvent.mouseLocation }
-        return window.convertPoint(toScreen: NSPoint(x: frame.minX, y: window.frame.height - frame.maxY))
     }
 }
 

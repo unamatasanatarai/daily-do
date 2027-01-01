@@ -48,11 +48,11 @@ struct DetailTopBar: View {
                 .background(RoundedRectangle(cornerRadius: 4).fill(Theme.badge))
             IconButton(symbol: "link", help: "Copy task ID", confirms: true) { model.copyID(task.id) }
             DropMenu(items: {
-                [.action("Duplicate task") { model.duplicate(task.id) },
-                 .action("Create follow-up") { model.followUp(task.id) },
-                 .action("Copy task ID") { model.copyID(task.id) },
+                [.action("Duplicate task", icon: .symbol("plus.square.on.square")) { model.duplicate(task.id) },
+                 .action("Create follow-up", icon: .symbol("arrowshape.turn.up.right")) { model.followUp(task.id) },
+                 .action("Copy task ID", icon: .symbol("link")) { model.copyID(task.id) },
                  .divider,
-                 .action("Delete task…") { model.pendingDeleteID = task.id }]
+                 .action("Delete task…", icon: .symbol("trash"), danger: true) { model.pendingDeleteID = task.id }]
             }) {
                 Image(systemName: "ellipsis")
             }
@@ -186,7 +186,8 @@ struct DirectionMenu: View {
 
     var body: some View {
         DropMenu(items: {
-            [.action("Blocked by", checked: blockedBy) { change(true) }, .action("Blocking", checked: !blockedBy) { change(false) }]
+            [.action("Blocked by", icon: .symbol(Self.icon(blockedBy: true)), checked: blockedBy) { change(true) },
+             .action("Blocking", icon: .symbol(Self.icon(blockedBy: false)), checked: !blockedBy) { change(false) }]
         }) {
             HStack(spacing: 4) {
                 Image(systemName: Self.icon(blockedBy: blockedBy)).font(.system(size: 11))
@@ -323,10 +324,7 @@ struct ProjectPicker: View {
 
     var body: some View {
         DropMenu(items: {
-            [.action("No project", checked: task.project == nil) { model.setProject(task.id, nil) }, .divider]
-                + model.projects.map { project in
-                    .action(project.name, checked: task.project == project.name) { model.setProject(task.id, project.name) }
-                }
+            ProjectCell.items(task, model)
         }, openRequest: model.editRequest(.project)) {
             if let project = task.project {
                 HStack(spacing: 6) {
@@ -350,7 +348,7 @@ struct FieldsTable: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(model.fields.filter { $0.applies(to: task.project) }, id: \.name) { field in
-                FieldsTableRow(icon: FieldSheet.typeIcons[field.type] ?? "circle", name: field.name) {
+                FieldsTableRow(icon: field.type.icon, name: field.name) {
                     FieldCell(task: task, field: field)
                 }
             }
@@ -543,9 +541,10 @@ struct CommentView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.column))
-        .contextMenu {
-            Button("Edit comment") { text = comment.body; editing = true }
-            Button("Delete comment") { model.deleteComment(comment.id) }
+        // While it is edited the text area's own menu (Cut, Copy, Paste) is the one a right-click opens.
+        .rightClickMenu {
+            editing ? [] : [.action("Edit comment", icon: .symbol("pencil")) { text = comment.body; editing = true },
+             .action("Delete comment", icon: .symbol("trash"), danger: true) { model.deleteComment(comment.id) }]
         }
     }
 

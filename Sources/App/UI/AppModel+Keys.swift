@@ -95,6 +95,10 @@ extension AppModel {
     /// prompt closes. False when none is open.
     @discardableResult
     func closeModal() -> Bool {
+        if shownConfirmation != nil {
+            cancelConfirmation()
+            return true
+        }
         if fieldSheet != nil {
             fieldSheet = nil
             return true
@@ -104,7 +108,15 @@ extension AppModel {
         return true
     }
 
-    /// A click on the dimmed backdrop closes everything.
+    /// A click on the dimmed backdrop closes the question on top, else everything.
+    func backdropClicked() {
+        if shownConfirmation != nil {
+            cancelConfirmation()
+        } else {
+            closeAllModals()
+        }
+    }
+
     func closeAllModals() {
         fieldSheet = nil
         settingsOpen = false
@@ -112,7 +124,7 @@ extension AppModel {
     }
 
     var modalOpen: Bool {
-        settingsOpen || namePrompt != nil
+        settingsOpen || namePrompt != nil || shownConfirmation != nil
     }
 }
 

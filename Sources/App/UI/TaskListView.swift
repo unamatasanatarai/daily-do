@@ -107,15 +107,7 @@ struct ColumnTitle: View {
         }
         .buttonStyle(ClickableButtonStyle())
         .help("Sort by \(column.title); right-click for more")
-        .contextMenu {
-            if let grouping = Grouping.forColumn(column.id) {
-                Button("Group by \(column.title)") { model.setGrouping(grouping) }
-            }
-            Button("Sort by \(column.title)") { model.setSort(column.id) }
-            if !isName {
-                Button("Hide column") { model.toggleColumn(column.id) }
-            }
-        }
+        .rightClickMenu { model.columnItems(column) }
         .overlay(Rectangle().fill(Theme.border).frame(width: isName ? 0 : 1), alignment: .leading)
         .overlay(ResizeHandle(id: column.id, width: column.width), alignment: .trailing)
         .onDrag { model.beginDrag(.column(column.id)) }
@@ -264,24 +256,21 @@ struct ListSectionTitle: View {
 struct SectionMenu: View {
     @EnvironmentObject var model: AppModel
     let column: BoardColumn
-    @State private var confirmDelete = false
 
     var body: some View {
         if model.canEdit(column) {
             DropMenu(items: {
-                [.action("Rename…") { model.namePrompt = .renameSection(column) },
-                 .action("Delete section…") { confirmDelete = true }]
+                [.action("Rename…", icon: .symbol("pencil")) { model.namePrompt = .renameSection(column) },
+                 .action("Delete section…", icon: .symbol("trash"), danger: true) {
+                     model.confirmation = Confirmation(title: "Delete \(column.title)?",
+                                                       message: model.groupField == nil ? "Its tasks stay, without a project." : "Its tasks stay, without a value.",
+                                                       action: "Delete") { model.deleteSection(column) }
+                 }]
             }) {
                 Image(systemName: "ellipsis")
             }
             .buttonStyle(IconButtonStyle())
             .help("Section actions")
-            .alert("Delete \(column.title)?", isPresented: $confirmDelete) {
-                Button("Delete", role: .destructive) { model.deleteSection(column) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(model.groupField == nil ? "Its tasks stay, without a project." : "Its tasks stay, without a value.")
-            }
         }
     }
 }

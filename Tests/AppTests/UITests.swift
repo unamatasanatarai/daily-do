@@ -11,7 +11,7 @@ enum UITests {
         runInputs(testRunner)
     }
 
-    /// The shared input components: menus are built as AppKit menus (never opened), text views stay light.
+    /// The shared input components: menus are built and driven without being shown, text views stay light.
     static func runInputs(_ test: TestRunner) {
         test("Projects have 15 warm pastels of their own, apart from the 7 field colours") {
             try expectEqual(MenuItem.projectColorNames.count, 15)
@@ -24,30 +24,98 @@ enum UITests {
             try expect(Theme.chipFill(Theme.project(5)) == Theme.projectPastels[5] && Theme.chipInk(Theme.project(5)) == Theme.projectChipInks[5])
             try expect(Theme.chipFill(7) == Theme.sunken && Theme.chipInk(7) == Theme.inkSoft, "slot 7 stays the neutral grey")
             try expect(Theme.pastel(2) == Theme.pastels[2])
-            try expectEqual(MenuItem.swatchSlot("Fern"), Theme.project(13))
-            try expectEqual(MenuItem.swatchSlot("Mint"), 1)
-            try expect(MenuItem.swatchSlot("Other") == nil && MenuItem.swatch("Coral") != nil)
             var picked = -1
-            MenuItem.projectColorItems { picked = $0 }.last.map { if case let .action(_, _, run) = $0 { run() } }
-            try expectEqual(picked, 14)
+            let fern = MenuItem.projectColorItems { picked = $0 }
+            if case let .action(_, icon, _, _, _, run) = fern[13] {
+                try expectEqual(icon, .color(Theme.project(13)))
+                run()
+            }
+            try expectEqual(picked, 13)
+            if case let .action(title, icon, _, _, _, _) = MenuItem.colorItems { _ in }[1] {
+                try expect(title == "Mint" && icon == .color(1))
+            }
+        }
+
+        test("Every menu icon exists on macOS 12") {
+            let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/App/UI")
+            let sources = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".swift") }
+                .map { try String(contentsOf: folder.appendingPathComponent($0)) }.joined()
+            let regex = try NSRegularExpression(pattern: #"\.symbol\("([^"\\]+)"\)"#)
+            let literals = regex.matches(in: sources, range: NSRange(sources.startIndex..., in: sources))
+                .compactMap { Range($0.range(at: 1), in: sources).map { String(sources[$0]) } }
+            let tables = Array(AppModel.sortIcons.values) + WorkloadZoom.allCases.map(\.icon) + ViewMode.allCases.map(\.icon)
+                + FieldType.allCases.map(\.icon) + ["project", "none", "field:Status"].map(WorkloadOptions.colorByIcon)
+                + [DirectionMenu.icon(blockedBy: true), DirectionMenu.icon(blockedBy: false)]
+            try expect(literals.count > 15, "the sources were read")
+            let missing = Set(literals + tables).filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
+            try expectEqual(missing.sorted(), [])
         }
 
         test("Drop-down menus build every kind of entry and run the chosen action") {
             var ran = ""
-            let menu = MenuItem.menu([.header("Pick"), .action("One", checked: true) { ran = "one" }, .divider, .submenu("Colour", MenuItem.colorItems { ran = "colour \($0)" })])
-            try expectEqual(menu.items.map(\.title), ["Pick", "One", "", "Colour"])
-            try expect(!menu.items[0].isEnabled && menu.items[1].state == .on && menu.items[2].isSeparatorItem)
-            (menu.items[1].target as? MenuTarget)?.fire()
-            try expectEqual(ran, "one")
-            let colours = menu.items[3].submenu
-            try expectEqual(colours?.items.count, 7)
-            try expect(colours?.items[2].image != nil && menu.items[1].image == nil)
-            (colours?.items[2].target as? MenuTarget)?.fire()
-            try expectEqual(ran, "colour 2")
-            let board = MenuItem.icon("Sprint", symbol: ViewMode.board.icon) { ran = "sprint" }.nsItem()
-            try expect(board.title == "Sprint" && board.image != nil)
-            (board.target as? MenuTarget)?.fire()
-            try expectEqual(ran, "sprint")
+            var closed = 0
+            let items: [MenuItem] = [.header("Pick"), .action("One", icon: .symbol("1.circle"), checked: true) { ran += "one" }, .divider,
+                                     .action("Off", icon: .symbol("nosign"), enabled: false) { ran += "off" },
+                                     .action("Two", icon: .color(2), danger: true) { ran += "two" }]
+            let menu = MenuState(items)
+            menu.close = { closed += 1 }
+            try expectEqual(items.map(\.choosable), [false, true, false, false, true])
+            try expect(menu.handle(keyCode: 125) && menu.highlighted == 1, "↓ goes to the first entry that can be chosen")
+            try expect(menu.handle(keyCode: 125) && menu.highlighted == 4, "and skips the divider and the greyed-out entry")
+            try expect(menu.handle(keyCode: 125) && menu.highlighted == 1, "round the end")
+            try expect(menu.handle(keyCode: 126) && menu.highlighted == 4)
+            try expect(menu.handle(keyCode: 36) && ran == "two" && closed == 1, "Return chooses and closes")
+            menu.choose(3)
+            menu.choose(0)
+            try expect(ran == "two" && closed == 1, "headers and greyed-out entries do nothing")
+            try expect(menu.handle(keyCode: 53) && closed == 2, "Esc closes")
+            try expect(!menu.handle(keyCode: 0))
+            try expect(MenuState.next(from: nil, by: -1, in: [true, false, true]) == 2 && MenuState.next(from: 0, by: 1, in: [false]) == nil)
+            try expect(MenuRow.ink(enabled: false, danger: true) == Theme.inkFaint && MenuRow.ink(enabled: true, danger: true) == Theme.danger)
+            try expect(render(MenuList(state: menu), width: 240, height: 200) != nil)
+
+            // The panel, built but never shown: keys, where it goes, closing.
+            let panel = MenuPanel.make(items, at: NSPoint(x: 100, y: 500), owner: nil, screen: NSRect(x: 0, y: 0, width: 800, height: 600))
+            try expect(panel.frame.maxY == 500 && panel.frame.minX == 100 && panel.frame.width >= 180 && panel.canBecomeKey && !panel.canBecomeMain)
+            let key = { (code: UInt16, type: NSEvent.EventType) in
+                NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "",
+                                 charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+            }
+            panel.sendEvent(key(125, .keyDown))
+            try expectEqual(panel.entries.highlighted, 1)
+            panel.sendEvent(key(125, .keyUp))
+            MenuPanel.shown = panel
+            panel.resignKey()
+            try expect(MenuPanel.shown == nil)
+            panel.dismiss()
+            try expectEqual(MenuPanel.frame(NSSize(width: 200, height: 100), at: NSPoint(x: 750, y: 50), in: NSRect(x: 0, y: 0, width: 800, height: 600)),
+                            NSRect(x: 600, y: 50, width: 200, height: 100))
+            try expectEqual(MenuPanel.frame(NSSize(width: 200, height: 100), at: NSPoint(x: 10, y: 50), in: nil), NSRect(x: 10, y: -50, width: 200, height: 100))
+            try expectEqual(MenuPanel.frame(NSSize(width: 200, height: 900), at: NSPoint(x: 10, y: 300), in: NSRect(x: 0, y: 0, width: 800, height: 600)).minY, 0,
+                            line: #line)
+            try expect(!MenuPanel.plainKey(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
+                                                             context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false,
+                                                             keyCode: 125)!), "⌘↓ is not the menu's")
+
+            // Right-clicks and control-clicks open it; other clicks pass through.
+            var shownItems: [String] = []
+            let present = MenuPanel.present
+            MenuPanel.present = { items, _, _ in shownItems = items.compactMap { if case let .action(t, _, _, _, _, _) = $0 { return t } else { return nil } } }
+            let area = RightClickView()
+            area.items = { items }
+            let click = { (type: NSEvent.EventType, flags: NSEvent.ModifierFlags) in
+                NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                                   eventNumber: 0, clickCount: 1, pressure: 1)!
+            }
+            try expect(RightClickView.takes(click(.rightMouseDown, [])) && RightClickView.takes(click(.leftMouseDown, .control)))
+            try expect(!RightClickView.takes(click(.leftMouseDown, [])) && !RightClickView.takes(nil) && area.hitTest(.zero) == nil)
+            area.mouseDown(with: click(.leftMouseDown, .control))
+            try expectEqual(shownItems, ["One", "Off", "Two"])
+            shownItems = []
+            DropMenu(items: { items }) { Text("Open") }.open()
+            try expectEqual(shownItems.count, 3)
+            MenuPanel.present = present
+            try expect(render(Text("x").rightClickMenu { items }, width: 40, height: 20) != nil)
             try expectEqual(WorkloadOptions.colorByTitle("project"), "Project")
             try expect(RootView.detailOverlays(800) && !RootView.detailOverlays(1200))
             try expectEqual(RootView.detailWidth(800), 440)
@@ -154,7 +222,7 @@ enum UITests {
                 view.edit = { edits.append($0) }
                 var menus = 0
                 let popUp = TaskRowView.popUp
-                TaskRowView.popUp = { menu, _, _ in menus += menu.items.count }
+                TaskRowView.popUp = { items, _, _ in menus += items.count }
                 view.perform(.edit(RowEdit(kind: .due, rect: .zero)))
                 view.perform(.projectMenu(cell("project")))
                 TaskRowView.popUp = popUp
@@ -374,9 +442,20 @@ enum UITests {
                 try expect(model.draggingBar == nil && model.dropColumn == nil)
                 // Outside a window there is no timeline to measure against.
                 try expect(view.timelineX(NSPoint(x: 5, y: 5)) == Double(WorkloadView.labelWidth) && !view.belowTimeline(.zero))
-                try expectEqual(view.menu(bravo.id)?.items.map(\.title), ["Open details", "Clear dates"])
+                try expectEqual(view.menu(bravo.id)?.compactMap { if case let .action(t, _, _, _, _, _) = $0 { return t } else { return nil } },
+                                ["Open details", "Clear dates"])
                 try expect(BarLanesView().menu(1) == nil && BarLanesView().hitTest(.zero) == nil)
                 BarLanesView().finish(move, toTray: false, snap: true)
+                let present = MenuPanel.present
+                var opened = 0
+                MenuPanel.present = { _, _, _ in opened += 1 }
+                let control = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: .control, timestamp: 0, windowNumber: 0,
+                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                view.mouseDown(with: control)
+                view.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                        context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+                MenuPanel.present = present
+                try expectEqual(opened, 0, line: #line)
                 try expectEqual(BarLanesView.badgeText(TaskItem(id: 1, title: "")), "–")
                 try show(LanesCanvas(bars: bars, model: model, dayWidth: 60), model, width: 520, height: 90)
             }
@@ -805,12 +884,27 @@ enum UITests {
                 try show(TextValueCell(task: TaskItem(id: 5, title: "P", fields: ["Price": "4"]), field: priced), model)
                 try show(NameSheet(prompt: .renameProject("Work")), model)
                 try show(SettingsSheet(), model, width: 560, height: 560)
+                model.settingsOpen = true
+                model.confirmation = Confirmation(title: "Delete Work?", message: "Its tasks stay.", action: "Delete") {}
+                try show(ModalLayer(), model, width: 700, height: 700)
+                model.cancelConfirmation()
+                model.settingsOpen = false
+                model.namePrompt = .newView(.board)
+                try show(ModalLayer(), model, width: 700, height: 700)
+                model.namePrompt = nil
+                model.pendingDeleteID = ids[0]
+                try show(ModalLayer(), model, width: 700, height: 700)
+                model.pendingDeleteID = nil
                 try show(ProjectSettings(), model)
                 try show(FieldSettings(), model)
                 try show(CapacitySettings(), model)
                 let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 400, height: 300), styleMask: [], backing: .buffered, defer: true)
                 let point = DropMenu<EmptyView>.screenPoint(under: CGRect(x: 10, y: 20, width: 50, height: 30), in: window)
-                try expectEqual(point, NSPoint(x: 110, y: 350))
+                try expectEqual(point, NSPoint(x: 110, y: 346))
+                // A title bar is not part of the content the button's frame is measured in.
+                let titled = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
+                try expectEqual(DropMenu<EmptyView>.screenPoint(under: CGRect(x: 10, y: 20, width: 50, height: 30), in: titled), NSPoint(x: 110, y: 346))
+                try expect(MenuPanel.keyWindowAfter(titled) !== titled, "a window that is not on screen does not get the keys back")
                 _ = DropMenu<EmptyView>.screenPoint(under: .zero, in: nil)
                 try show(ShortcutSettings(), model)
                 model.setShortcut(.help, "")

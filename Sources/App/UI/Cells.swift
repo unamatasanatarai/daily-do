@@ -93,9 +93,11 @@ struct ProjectCell: View {
 
     /// "No project", then every project; the task's own is ticked.
     static func items(_ task: TaskItem, _ model: AppModel) -> [MenuItem] {
-        [.action("No project", checked: task.project == nil) { model.setProject(task.id, nil) }, .divider]
+        [.action("No project", icon: .symbol("circle.slash"), checked: task.project == nil) { model.setProject(task.id, nil) }, .divider]
             + model.projects.map { project in
-                .action(project.name, checked: task.project == project.name) { model.setProject(task.id, project.name) }
+                .action(project.name, icon: .color(Theme.project(project.color)), checked: task.project == project.name) {
+                    model.setProject(task.id, project.name)
+                }
             }
     }
 }
